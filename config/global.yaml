@@ -305,6 +305,10 @@ histTuple_flavors:
       - VBFPair_j1_eta
       - VBFPair_j2_pt
       - VBFPair_j2_eta
+      # cclub VBF DNN v7 (payload_producers.VBFDNN, Run3_2022EE only)
+      - VBFDNN_HH
+      - VBFDNN_TT
+      - VBFDNN_DY
       # - pthh_lhe
       # - mhh_lhe
       # - costhetastar_lhe
@@ -943,3 +947,33 @@ payload_producers:
     max_runtime: 12.0
     cmssw_env: False
     awkward_based: False
+
+  # cclub (UZH) VBF classifier v7 2022/23 with FROZEN cclub weights (gitlab.cern.ch/cclubbtautau/
+  # AnalysisCore, cclub_cmssw15010, data/DNN_models/HHRun3DNN/vbf_model_v7_22-23) and the
+  # neutrino regression it needs (neutrino_regression_model_v0_22-23). cclub's VBFjTag jet pair
+  # is replaced by the VBF-Net quarks (pT-ordered), m_jj / eta_prod by the VBF-Net hl heads and the
+  # VBF-jet QvG by the two leading-pT clean VBF jets; see Analysis/VBFDNNProducer.py. Evaluated
+  # for eTau/muTau/tauTau events with VBFNet_accepted and a resolved or boosted H->bb candidate,
+  # default_value otherwise, and also for a hadronic tau with decay mode outside {0, 1, 10, 11} or
+  # a NaN MET covariance (outside the models' input domain). Implementation check only: the
+  # weights never saw quark inputs.
+  VBFDNN:
+    producers_module_name: Analysis.VBFDNNProducer
+    producer_name: VBFDNNProducer
+    dependencies: [ VBFNet ]
+    model_dir: config/nn_models/vbf_dnn_v7_22-23 # model_{0..4}/model.onnx, fold = event % 5
+    nu_regression_dir: config/nn_models/nu_regression_v0_22-23/model_0
+    vbfnet_payload: VBFNet
+    vbfnet_head: point
+    eras: [ Run3_2022EE ] # VBF-Net is only evaluated there; other eras get default values
+    default_value: -99999.
+    columns: # model output order, don't change
+      - HH
+      - TT
+      - DY
+    n_threads: 1
+    n_cpus: 1
+    max_runtime: 8.0
+    cmssw_env: False
+    awkward_based: True
+    uproot_stepsize: '50MB'

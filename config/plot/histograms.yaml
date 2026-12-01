@@ -1050,6 +1050,32 @@ ggF_DNN_DY:
   max_y_sf: 1.8
   divide_by_bin_width: False
 
+# cclub VBF DNN v7 (frozen weights, VBF-Net quark inputs; payload VBFDNN in global.yaml).
+# -99999 = not evaluated (underflow).
+VBFDNN_HH:
+  x_bins: "20|0:1"
+  x_title: VBF DNN (cclub v7) HH score
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.8
+  divide_by_bin_width: False
+
+VBFDNN_TT:
+  x_bins: "20|0:1"
+  x_title: VBF DNN (cclub v7) TT score
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.8
+  divide_by_bin_width: False
+
+VBFDNN_DY:
+  x_bins: "20|0:1"
+  x_title: VBF DNN (cclub v7) DY score
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.8
+  divide_by_bin_width: False
+
 pthh_lhe:
   x_bins: "60|0:600"
   x_title: p_{T}^{HH} (GeV, gen LHE)

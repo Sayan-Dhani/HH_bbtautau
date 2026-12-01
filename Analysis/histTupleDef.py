@@ -20,6 +20,7 @@ def Initialize():
         ROOT.gROOT.ProcessLine('#include "FLAF/include/AnalysisTools.h"')
         ROOT.gROOT.ProcessLine('#include "FLAF/include/AnalysisMath.h"')
         ROOT.gInterpreter.Declare(f'#include "include/LHEVariables.h"')
+        ROOT.gInterpreter.Declare(f'#include "include/VBFPair.h"')
         initialized = True
 
 

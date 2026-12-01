@@ -200,6 +200,11 @@ muonID_WP_for_triggerSF: "Tight" # only medium or tight for trigger SF, both iso
 muIDWP: "Tight"
 muIsoWP: "Tight"
 
+# Classical VBF pair (Analysis/hh_bbtautau.py defineVBFPairVariables), built from the clean VBF
+# jets (vbf_jet_cleaning below): minimum |delta eta| of a pair; the passing pair with the
+# largest m_jj is the VBF pair, its jets ordered by pT.
+vbf_pair_min_deta: 3.0
+
 # VBF-jet selection for the vbf category (Analysis/hh_bbtautau.py defineCleanVBFJets), applied
 # at histTuple level to the anaTuple VBFJet_* (pt > 20, |eta| < 5, Tight ID). vbf = >= 2 jets kept.
 vbf_jet_cleaning:
@@ -234,6 +239,14 @@ histTuple_flavors:
       - nBJets
       - nJet
       - kinFit_m
+      # Classical VBF pair (include/VBFPair.h, |deta| >= vbf_pair_min_deta, largest m_jj)
+      - VBFPair_valid
+      - VBFPair_mjj
+      - VBFPair_deta
+      - VBFPair_j1_pt
+      - VBFPair_j1_eta
+      - VBFPair_j2_pt
+      - VBFPair_j2_eta
       # - pthh_lhe
       # - mhh_lhe
       # - costhetastar_lhe
@@ -379,6 +392,7 @@ category_definition:
   # Resolved Hbb candidate + VBF-Net acceptance on the clean VBF jets (VBFnet_pass = nVBFJetsClean >= 2,
   # defineCleanVBFJets). No classical-pair / m_jj condition. Exclusive, first priority as in HIG-25-008:
   # boosted/res2b/res1b veto it, so it must stay defined before them.
+  # vbf: "b2_pt > 0 && VBFPair_valid && VBFPair_mjj > 500"
   vbf: "b2_pt > 0 && VBFnet_pass"
   boosted: "SelectedFatJet_p4[fatJet_sel && SelectedFatJet_pt>300 && abs(SelectedFatJet_eta)<2.5 && SelectedFatJet_msoftdrop > 80 && SelectedFatJet_msoftdrop < 170 && SelectedFatJet_particleNet_XbbVsQCD>={pNetWP}].size()>0" # && !(vbf)"
   res2b: "nSelBtag == 2 && !(boosted)" # && !(vbf)"

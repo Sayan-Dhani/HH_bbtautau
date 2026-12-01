@@ -1073,3 +1073,62 @@ costhetastar_lhe:
   use_log_y: False
   max_y_sf: 1.8
   divide_by_bin_width: False
+
+# Classical VBF pair (Analysis/hh_bbtautau.py defineVBFPairVariables); -99999 = no pair (underflow).
+# m_jj and |deta| use the same axes as VBFNet_mjj_point / VBFNet_deta_point.
+
+VBFPair_valid:
+  x_bins: "2|-0.5:1.5"
+  x_title: "VBF pair found (|#Delta#eta_{jj}| #geq 3)"
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.6
+  divide_by_bin_width: False
+
+VBFPair_mjj:
+  x_bins: "50|0:5000"
+  x_title: "VBF pair m_{jj} (GeV)"
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.6
+  divide_by_bin_width: False
+
+VBFPair_deta:
+  x_bins: "50|0:10"
+  x_title: "VBF pair |#Delta#eta_{jj}|"
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.6
+  divide_by_bin_width: False
+
+VBFPair_j1_pt:
+  x_bins: "48|20:500"
+  x_title: "p_{T}(VBF j_{1}) (GeV)"
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.6
+  divide_by_bin_width: False
+
+VBFPair_j1_eta:
+  x_bins: "50|-5:5"
+  x_title: "#eta(VBF j_{1})"
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.6
+  divide_by_bin_width: False
+
+VBFPair_j2_pt:
+  x_bins: "48|20:500"
+  x_title: "p_{T}(VBF j_{2}) (GeV)"
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.6
+  divide_by_bin_width: False
+
+VBFPair_j2_eta:
+  x_bins: "50|-5:5"
+  x_title: "#eta(VBF j_{2})"
+  y_title: Events
+  use_log_y: False
+  max_y_sf: 1.6
+  divide_by_bin_width: False

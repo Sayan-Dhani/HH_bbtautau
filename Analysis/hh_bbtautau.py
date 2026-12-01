@@ -108,6 +108,20 @@ def createInvMass(df):
     return df
 
 
+def defineVBFPairVariables(df, min_deta, jet_mask="VBFJet_isClean"):
+    """Classical VBF pair (include/VBFPair.h) from the VBF jets selected by jet_mask (default: the
+    clean VBF jets of defineCleanVBFJets, i.e. the jets that define the vbf category): among all
+    pairs with |deta| >= min_deta, the one with the largest m_jj; j1/j2 ordered by pT.
+    Events without such a pair get VBFPair_valid = false and -99999 for the other columns.
+    """
+    jets = ", ".join(f"VBFJet_{v}[{jet_mask}]" for v in ["pt", "eta", "phi", "mass"])
+    df = df.Define("VBFPair_cand", f"FindVBFPair({jets}, {float(min_deta)}f)")
+    df = df.Define("VBFPair_valid", "VBFPair_cand.valid")
+    for var in ["mjj", "deta", "j1_pt", "j1_eta", "j2_pt", "j2_eta"]:
+        df = df.Define(f"VBFPair_{var}", f"VBFPair_cand.{var}")
+    return df
+
+
 def defineCleanVBFJets(df, cfg):
     """VBF jets for the vbf category, selected at histTuple level from the anaTuple VBFJet
     collection (stored with pt > 20, |eta| < 5, Tight ID; the anaTuple overlap removal keeps
@@ -783,6 +797,9 @@ def PrepareDfForHistograms(dfForHistograms):
     dfForHistograms.df = createInvMass(dfForHistograms.df)
     dfForHistograms.df = defineCleanVBFJets(
         dfForHistograms.df, dfForHistograms.config["vbf_jet_cleaning"]
+    )
+    dfForHistograms.df = defineVBFPairVariables(  # needs VBFJet_isClean
+        dfForHistograms.df, dfForHistograms.config.get("vbf_pair_min_deta", 3.0)
     )
     dfForHistograms.defineChannels()
     dfForHistograms.defineLeptonPreselection()

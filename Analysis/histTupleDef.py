@@ -30,7 +30,7 @@ def analysis_setup(setup):
     analysis = importlib.import_module(f"{analysis_import}")
 
 
-def GetDfw(df, setup, dataset_name, *, corrections):
+def GetDfw(df, setup, dataset_name, *, corrections, stage=None):
     global_params = setup.global_params
     era = global_params["era"]
     kwargset = {}
@@ -53,6 +53,7 @@ def GetDfw(df, setup, dataset_name, *, corrections):
     kwargset["whichType"] = datasetType
     dfw = analysis.DataFrameBuilderForHistograms(df, global_params, era, **kwargset)
     dfw.corrections = corrections
+    dfw.stage = stage
     dfw.df = corrections.applyBosonicRecoil(dfw.df)
     new_dfw = analysis.PrepareDfForHistograms(dfw)
     return new_dfw

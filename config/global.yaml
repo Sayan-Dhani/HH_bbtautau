@@ -21,6 +21,13 @@ bundles:
       - SVfitTF
       - HHKinFit2
       - include
+      # VBF-Net runtime only (gitignored, so listed file by file; ~257 MB, the two weight
+      # files). Without these a --bundle VBFNet job cannot load the model, and without
+      # --bundle every job reads them from AFS, which overloaded it on 2026-10-25.
+      - vbf-net/cpp/build/libvbfnet.so
+      - vbf-net/cpp/include
+      - vbf-net/ensembles/hl/cpp/vbfnet_hl.bin
+      - vbf-net/ensembles/p4/cpp/vbfnet_p4.bin
   # The installed environment: large, and only ever changes on a reinstall, so it is kept
   # out of the hashed bundle.
   soft:
@@ -239,6 +246,57 @@ histTuple_flavors:
       - nBJets
       - nJet
       - kinFit_m
+      # VBF-Net: all binned, so the VBFNet cache is always scheduled (FLAF Setup.py
+      # does not schedule caches for fullResolution_variables)
+      - VBFNet_accepted
+      - VBFNet_q1_E_point
+      - VBFNet_q1_E_q16cal
+      - VBFNet_q1_E_q50cal
+      - VBFNet_q1_E_q84cal
+      - VBFNet_q1_px_point
+      - VBFNet_q1_px_q16cal
+      - VBFNet_q1_px_q50cal
+      - VBFNet_q1_px_q84cal
+      - VBFNet_q1_py_point
+      - VBFNet_q1_py_q16cal
+      - VBFNet_q1_py_q50cal
+      - VBFNet_q1_py_q84cal
+      - VBFNet_q1_pz_point
+      - VBFNet_q1_pz_q16cal
+      - VBFNet_q1_pz_q50cal
+      - VBFNet_q1_pz_q84cal
+      - VBFNet_q2_E_point
+      - VBFNet_q2_E_q16cal
+      - VBFNet_q2_E_q50cal
+      - VBFNet_q2_E_q84cal
+      - VBFNet_q2_px_point
+      - VBFNet_q2_px_q16cal
+      - VBFNet_q2_px_q50cal
+      - VBFNet_q2_px_q84cal
+      - VBFNet_q2_py_point
+      - VBFNet_q2_py_q16cal
+      - VBFNet_q2_py_q50cal
+      - VBFNet_q2_py_q84cal
+      - VBFNet_q2_pz_point
+      - VBFNet_q2_pz_q16cal
+      - VBFNet_q2_pz_q50cal
+      - VBFNet_q2_pz_q84cal
+      - VBFNet_mjj_point
+      - VBFNet_mjj_q16cal
+      - VBFNet_mjj_q50cal
+      - VBFNet_mjj_q84cal
+      - VBFNet_deta_point
+      - VBFNet_deta_q16cal
+      - VBFNet_deta_q50cal
+      - VBFNet_deta_q84cal
+      - VBFNet_eta_prod_point
+      - VBFNet_eta_prod_q16cal
+      - VBFNet_eta_prod_q50cal
+      - VBFNet_eta_prod_q84cal
+      - VBFNet_ptsum_point
+      - VBFNet_ptsum_q16cal
+      - VBFNet_ptsum_q50cal
+      - VBFNet_ptsum_q84cal
       # Classical VBF pair (include/VBFPair.h, |deta| >= vbf_pair_min_deta, largest m_jj)
       - VBFPair_valid
       - VBFPair_mjj
@@ -805,5 +863,83 @@ payload_producers:
     dependencies:
     n_cpus: 4
     max_runtime: 8.0
+    cmssw_env: False
+    awkward_based: False
+
+  # VBF-Net v5.0.0 (https://github.com/Sayan-Dhani/vbf-net, config_hash p4 3fef998e66c87985,
+  # hl 9415f101ac7df702): regression of the two VBF quarks, trained on Run3_2022EE only.
+  # Needs the C++ weights and library: vbf-net/scripts/export_cpp_weights.py, then
+  # cmake -S vbf-net/cpp -B vbf-net/cpp/build && cmake --build vbf-net/cpp/build -j.
+  # Not accepted events (< 2 VBF jets) get -99999.
+  # No multithreading: the cache rows must stay in anaTuple order.
+  VBFNet:
+    producers_module_name: Analysis.VBFNetProducer
+    producer_name: VBFNetProducer
+    vbfnet_dir: vbf-net # relative to ANALYSIS_PATH
+    sets: [ hl, p4 ]
+    calibrate: true
+    # false: accept every event with >= 2 VBF jets (the AnaProd VBFJet selection). true: also
+    # apply the gate stored in the weight files, >= 2 VBF jets with pt >= 50 GeV and |eta| <= 4.7.
+    acceptance_gate: false
+    # VBF-jet graph nodes: stored = all anaTuple VBFJets (as in training); clean = only the clean VBF
+    # jets of vbf_jet_cleaning (defineCleanVBFJets), so accepted == nVBFJetsClean >= 2 == VBFnet_pass.
+    input_jets: clean
+    eras: [ Run3_2022EE ] # other eras get default values only
+    # <key>_<head>, head = point, q16, q50, q84 or their calibrated q16cal, q50cal, q84cal.
+    # Only regressed targets (p4: q{1,2}_{E,px,py,pz}; hl: mjj, deta, eta_prod, ptsum), whose
+    # quantiles are true quantiles; derived keys (q1_pt, mjj_p4, ...) are recomputable from p4.
+    columns:
+      - accepted
+      - q1_E_point
+      - q1_E_q16cal
+      - q1_E_q50cal
+      - q1_E_q84cal
+      - q1_px_point
+      - q1_px_q16cal
+      - q1_px_q50cal
+      - q1_px_q84cal
+      - q1_py_point
+      - q1_py_q16cal
+      - q1_py_q50cal
+      - q1_py_q84cal
+      - q1_pz_point
+      - q1_pz_q16cal
+      - q1_pz_q50cal
+      - q1_pz_q84cal
+      - q2_E_point
+      - q2_E_q16cal
+      - q2_E_q50cal
+      - q2_E_q84cal
+      - q2_px_point
+      - q2_px_q16cal
+      - q2_px_q50cal
+      - q2_px_q84cal
+      - q2_py_point
+      - q2_py_q16cal
+      - q2_py_q50cal
+      - q2_py_q84cal
+      - q2_pz_point
+      - q2_pz_q16cal
+      - q2_pz_q50cal
+      - q2_pz_q84cal
+      - mjj_point
+      - mjj_q16cal
+      - mjj_q50cal
+      - mjj_q84cal
+      - deta_point
+      - deta_q16cal
+      - deta_q50cal
+      - deta_q84cal
+      - eta_prod_point
+      - eta_prod_q16cal
+      - eta_prod_q50cal
+      - eta_prod_q84cal
+      - ptsum_point
+      - ptsum_q16cal
+      - ptsum_q50cal
+      - ptsum_q84cal
+    dependencies:
+    n_cpus: 1
+    max_runtime: 12.0
     cmssw_env: False
     awkward_based: False

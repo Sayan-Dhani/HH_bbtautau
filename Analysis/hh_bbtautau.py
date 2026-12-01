@@ -1,3 +1,4 @@
+import os
 import ROOT
 
 if __name__ == "__main__":
@@ -168,6 +169,103 @@ def defineCleanVBFJets(df, cfg):
     )
     df = df.Define("nVBFJetsClean", "static_cast<int>(Sum(VBFJet_isClean))")
     df = df.Define("VBFnet_pass", "nVBFJetsClean >= 2")
+    return df
+
+
+# VBF-Net (https://github.com/Sayan-Dhani/vbf-net): GNN regression of the two VBF quarks.
+# The C++ library reads the anaTuple branches directly (nVBFJet, VBFJet_*, b1/b2, tau1/tau2,
+# met_pt/met_phi, event); event k is predicted by member event % 5 of each model set.
+vbfnet_initialized = False
+vbfnet_heads = ["point", "q16", "q50", "q84", "q16cal", "q50cal", "q84cal"]
+# outside the physical range of every output (|p_z| of a VBF quark can exceed 1 TeV)
+vbfnet_default = -99999.0
+
+
+def InitializeVBFNet(vbfnet_dir, sets, calibrate=True, acceptance_gate=True):
+    """acceptance_gate=False replaces the gate stored in the weight files (>= 2 VBF jets
+    with pt >= 50 GeV and |eta| <= 4.7) by none: every event with >= 2 VBF jets is accepted.
+    """
+    global vbfnet_initialized
+    if vbfnet_initialized:
+        return
+    if not os.path.isabs(vbfnet_dir):
+        vbfnet_dir = os.path.join(os.environ["ANALYSIS_PATH"], vbfnet_dir)
+    lib = os.path.join(vbfnet_dir, "cpp", "build", "libvbfnet.so")
+    if ROOT.gSystem.Load(lib) < 0:
+        raise RuntimeError(f"VBF-Net: cannot load {lib}, build it with cmake first")
+    ROOT.gInterpreter.AddIncludePath(os.path.join(vbfnet_dir, "cpp", "include"))
+    ROOT.gInterpreter.Declare('#include "vbfnet/VBFNet.h"')
+    sets_str = ", ".join(f'"{s}"' for s in sets)
+    calibrate_str = "true" if calibrate else "false"
+    acceptance_str = (
+        ""
+        if acceptance_gate
+        else "o.override_acceptance = true; o.acceptance = vbfnet::Acceptance::none();"
+    )
+    ROOT.gInterpreter.Declare(f"""
+        const vbfnet::VBFNet& vbfnet_model() {{
+          static const vbfnet::VBFNet net(
+              vbfnet::VBFNet::releaseFiles("{vbfnet_dir}", {{{sets_str}}}),
+              [] {{ vbfnet::VBFNet::Options o; o.calibrate = {calibrate_str}; {acceptance_str} return o; }}());
+          return net;
+        }}""")
+    ROOT.vbfnet_model()  # load the weights now, not inside the event loop
+    vbfnet_initialized = True
+
+
+def ParseVBFNetColumn(col):
+    """'mjj_q84cal' -> ('mjj', 'q84', True); 'accepted' -> (None, None, None)"""
+    if col == "accepted":
+        return None, None, None
+    key, head = col.rsplit("_", 1)
+    if head not in vbfnet_heads:
+        raise RuntimeError(
+            f"VBF-Net column {col}: head must be one of {vbfnet_heads}, e.g. mjj_point"
+        )
+    calibrated = head.endswith("cal")
+    return key, head.removesuffix("cal"), calibrated
+
+
+def DefineVBFNetColumns(df, payload_name, columns, evaluate=True):
+    """Defines {payload_name}_{col} for each col in `columns`. Events that fail the
+    VBF-Net acceptance (< 2 VBF jets, plus the pt/eta gate if InitializeVBFNet kept it),
+    and every event when evaluate=False, get accepted=false and vbfnet_default for the values.
+    """
+    if not evaluate:
+        for col in columns:
+            ParseVBFNetColumn(col)
+            df = df.Define(
+                f"{payload_name}_{col}",
+                "false" if col == "accepted" else f"{vbfnet_default}f",
+            )
+        return df
+
+    if not vbfnet_initialized:
+        raise RuntimeError("VBF-Net: call InitializeVBFNet before DefineVBFNetColumns")
+    available = {str(c) for c in df.GetColumnNames()}
+    missing = [str(b) for b in ROOT.vbfnet.logicalBranches() if str(b) not in available]
+    if missing:
+        raise RuntimeError(f"VBF-Net: input branches missing from the tree: {missing}")
+    model_keys = {str(k) for k in ROOT.vbfnet_model().keys()}
+
+    df = df.Define(
+        "vbfnet_prediction", str(ROOT.vbfnet.defineExpression("&vbfnet_model()"))
+    )
+    for col in columns:
+        key, head, calibrated = ParseVBFNetColumn(col)
+        if key is None:
+            df = df.Define(f"{payload_name}_{col}", "vbfnet_prediction.accepted()")
+            continue
+        if key not in model_keys:
+            raise RuntimeError(
+                f"VBF-Net column {col}: unknown key {key}, the loaded sets give {sorted(model_keys)}"
+            )
+        calibrated_str = "true" if calibrated else "false"
+        df = df.Define(
+            f"{payload_name}_{col}",
+            f"""if (!vbfnet_prediction.accepted()) return {vbfnet_default}f;
+                return static_cast<float>(vbfnet_prediction.get("{key}", "{head}", {calibrated_str}));""",
+        )
     return df
 
 
@@ -604,18 +702,26 @@ class DataFrameBuilderForHistograms(DataFrameBuilderBase):
         self.df = self.df.Define("nSelBtag", nBjets_PNetTag)
         self.df = self.df.Define("nBjets_PNetTag", nBjets_PNetTag)
 
+        # Categories that cut on VBF-Net need the VBFNet cache, which is attached at the
+        # HistTuple stage only. Before it (e.g. while the AnalysisCache producers run) they
+        # are defined as false.
+        vbfnet_available = "VBFNet_accepted" in cols
         for category_to_def in self.config["category_definition"].keys():
             category_name = category_to_def
             if category_name == "boosted":
                 pNetWP = 0.75  # Run 3 AN has optimized cut at 0.75
             else:
                 pNetWP = self.pNetWP
-            self.DefineAndAppend(
-                category_to_def,
-                self.config["category_definition"][category_to_def].format(
-                    pNetWP=pNetWP, region=self.region
-                ),
+            category_expr = self.config["category_definition"][category_to_def].format(
+                pNetWP=pNetWP, region=self.region
             )
+            if "VBFNet_" in category_expr and not vbfnet_available:
+                if self.stage == "HistTuple":
+                    raise RuntimeError(
+                        f"Category {category_name} needs the VBFNet cache: list VBFNet_* in the histTuple variables"
+                    )
+                category_expr = "false"
+            self.DefineAndAppend(category_to_def, category_expr)
 
     def defineChannels(self):
         for channel in self.config["all_channels"]:
@@ -769,6 +875,7 @@ class DataFrameBuilderForHistograms(DataFrameBuilderBase):
         self.wantTriggerSFErrors = wantTriggerSFErrors
         self.wantScales = isCentral and wantScales
         self.colToSave = colToSave
+        self.stage = None  # FLAF stage (AnalysisCache, HistTuple), set by GetDfw
 
 
 def PrepareDfForDNN(dfForHistograms):

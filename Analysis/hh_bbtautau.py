@@ -108,6 +108,55 @@ def createInvMass(df):
     return df
 
 
+def defineCleanVBFJets(df, cfg):
+    """VBF jets for the vbf category, selected at histTuple level from the anaTuple VBFJet
+    collection (stored with pt > 20, |eta| < 5, Tight ID; the anaTuple overlap removal keeps
+    almost every jet, see AnaProd/baseline.py VBFJetSelection). A jet is kept if
+      |eta| < max_abs_eta, pt > min_pt, pt > horn_min_pt for horn_abs_eta < |eta| < forward_abs_eta,
+      pt > forward_min_pt for |eta| >= forward_abs_eta, VBFJet_<jet_id> (TightLepVeto),
+      dR > min_dR_taus to both tau legs, dR > min_dR_bjets to b1/b2 (those present),
+      dR > min_dR_fatjet to the H->bb AK8 candidate (highest XbbVsQCD among fatJet_sel), if any.
+    nVBFJetsClean counts the kept jets. VBFnet_pass = VBF-Net acceptance when VBF-Net is fed the
+    clean jets (acceptance gate off: >= 2 input jets), i.e. nVBFJetsClean >= 2.
+    Needs defineAllP4 and defineBoostedVariables first.
+    """
+    df = df.Define(
+        "VBFJet_p4",
+        "GetP4(VBFJet_pt, VBFJet_eta, VBFJet_phi, VBFJet_mass, CreateIndexes(VBFJet_pt.size()))",
+    )
+    df = df.Define(
+        "VBFJet_passKinId",
+        f"abs(VBFJet_eta) < {float(cfg['max_abs_eta'])} && VBFJet_pt > {float(cfg['min_pt'])}"
+        f" && (abs(VBFJet_eta) <= {float(cfg['horn_abs_eta'])} || VBFJet_pt > {float(cfg['horn_min_pt'])})"
+        f" && (abs(VBFJet_eta) < {float(cfg['forward_abs_eta'])} || VBFJet_pt > {float(cfg['forward_min_pt'])})"
+        f" && VBFJet_{cfg['jet_id']}",
+    )
+    df = df.Define(
+        "VBFJet_passTauDR",
+        f"RemoveOverlaps(VBFJet_p4, VBFJet_passKinId, RVecLV{{tau1_p4, tau2_p4}}, {float(cfg['min_dR_taus'])})",
+    )
+    df = df.Define(
+        "VBFJet_bjet_p4",
+        "RVecLV v; if (b1_pt > 0) v.push_back(b1_p4); if (b2_pt > 0) v.push_back(b2_p4); return v;",
+    )
+    df = df.Define(
+        "VBFJet_passBjetDR",
+        f"RemoveOverlaps(VBFJet_p4, VBFJet_passTauDR, VBFJet_bjet_p4, {float(cfg['min_dR_bjets'])})",
+    )
+    df = df.Define(
+        "VBFJet_hbbFatJet_p4",
+        """RVecLV v; const RVecLV fj = SelectedFatJet_p4[fatJet_sel];
+           if (!fj.empty()) v.push_back(fj[SelectedFatJet_idxOrdered[0]]); return v;""",
+    )
+    df = df.Define(
+        "VBFJet_isClean",
+        f"RemoveOverlaps(VBFJet_p4, VBFJet_passBjetDR, VBFJet_hbbFatJet_p4, {float(cfg['min_dR_fatjet'])})",
+    )
+    df = df.Define("nVBFJetsClean", "static_cast<int>(Sum(VBFJet_isClean))")
+    df = df.Define("VBFnet_pass", "nVBFJetsClean >= 2")
+    return df
+
+
 def createKeyFilterDict(global_params, era):
     filter_dict = {}
     filter_str = ""
@@ -732,6 +781,9 @@ def PrepareDfForHistograms(dfForHistograms):
     dfForHistograms.defineLHEHHVariables()
     dfForHistograms.redefinePUJetIDWeights()
     dfForHistograms.df = createInvMass(dfForHistograms.df)
+    dfForHistograms.df = defineCleanVBFJets(
+        dfForHistograms.df, dfForHistograms.config["vbf_jet_cleaning"]
+    )
     dfForHistograms.defineChannels()
     dfForHistograms.defineLeptonPreselection()
     dfForHistograms.defineApplicationRegions()

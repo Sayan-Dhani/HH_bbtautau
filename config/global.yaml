@@ -200,6 +200,20 @@ muonID_WP_for_triggerSF: "Tight" # only medium or tight for trigger SF, both iso
 muIDWP: "Tight"
 muIsoWP: "Tight"
 
+# VBF-jet selection for the vbf category (Analysis/hh_bbtautau.py defineCleanVBFJets), applied
+# at histTuple level to the anaTuple VBFJet_* (pt > 20, |eta| < 5, Tight ID). vbf = >= 2 jets kept.
+vbf_jet_cleaning:
+  max_abs_eta: 4.7
+  min_pt: 20.
+  horn_abs_eta: 2.5 # pt > horn_min_pt for horn_abs_eta < |eta| < forward_abs_eta
+  horn_min_pt: 50.
+  forward_abs_eta: 3.0 # pt > forward_min_pt for |eta| >= forward_abs_eta
+  forward_min_pt: 50.
+  jet_id: passJetIdTightLepVeto # VBFJet_<jet_id>
+  min_dR_taus: 0.5 # both tau legs (e/mu/tau_h)
+  min_dR_bjets: 0.5 # b1, b2 (if present)
+  min_dR_fatjet: 0.8 # H->bb AK8 candidate (highest XbbVsQCD among fatJet_sel), if any
+
 histTuple_flavor: default
 histTuple_flavors:
   default:
@@ -281,6 +295,7 @@ boosted_categories: [ ]
 categories:
   - inclusive
   - baseline
+  - vbf
   - boosted
   - res2b
   - res1b
@@ -361,9 +376,13 @@ category_definition:
 
   baseline: "return true;"
   inclusive: "b2_pt>0"
-  boosted: "SelectedFatJet_p4[fatJet_sel && SelectedFatJet_pt>300 && abs(SelectedFatJet_eta)<2.5 && SelectedFatJet_msoftdrop > 80 && SelectedFatJet_msoftdrop < 170 && SelectedFatJet_particleNet_XbbVsQCD>={pNetWP}].size()>0"
-  res2b: "nSelBtag == 2 && !(boosted)"
-  res1b: "nSelBtag == 1 && !(boosted)"
+  # Resolved Hbb candidate + VBF-Net acceptance on the clean VBF jets (VBFnet_pass = nVBFJetsClean >= 2,
+  # defineCleanVBFJets). No classical-pair / m_jj condition. Exclusive, first priority as in HIG-25-008:
+  # boosted/res2b/res1b veto it, so it must stay defined before them.
+  vbf: "b2_pt > 0 && VBFnet_pass"
+  boosted: "SelectedFatJet_p4[fatJet_sel && SelectedFatJet_pt>300 && abs(SelectedFatJet_eta)<2.5 && SelectedFatJet_msoftdrop > 80 && SelectedFatJet_msoftdrop < 170 && SelectedFatJet_particleNet_XbbVsQCD>={pNetWP}].size()>0" # && !(vbf)"
+  res2b: "nSelBtag == 2 && !(boosted)" # && !(vbf)"
+  res1b: "nSelBtag == 1 && !(boosted)" # && !(vbf)"
 
 singleMu_th:
   "Run2_2016": 26

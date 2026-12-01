@@ -9,3 +9,4 @@ __pycache__
 # downloaded by env.sh (download_nn_models)
 /config/nn_models/vbf_dnn_v7_22-23
 /config/nn_models/nu_regression_v0_22-23
+/config/user_custom_*.yaml

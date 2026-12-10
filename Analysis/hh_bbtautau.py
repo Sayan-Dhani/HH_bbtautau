@@ -217,6 +217,11 @@ def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base
         "eTau": [
             "weight_HLT_singleEle"
         ],  # ["weight_HLT_eTau", "weight_HLT_singleTau", "weight_HLT_MET"],
+        # Muon legs: muon_Z (Z->mumu) tight-ID x tight-PF-iso SFs, matching the
+        # Tight/Tight WPs in config/global.yaml (muIDWP, muIsoWP) and the
+        # CMS_eff_m_id / CMS_eff_m_id_iso uncertainties in weights.yaml.
+        # HighPt SFs dropped (Reco = 1 below 200 GeV; TightID double-counted).
+        # Run3 only: Run2 stores the iso SF under a different key.
         "muTau": [
             "weight_HLT_singleMu"
         ],  # ["weight_HLT_muTau", "weight_HLT_singleTau", "weight_HLT_MET"],
@@ -233,11 +238,9 @@ def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base
             "weight_tau2_TauID_SF_Medium_Central",
             "weight_trgSF_eTau_Central",
         ],  # theorically
-        # 'muTau': ["weight_tau1_HighPt_MuonID_SF_RecoCentral", "weight_tau1_HighPt_MuonID_SF_TightIDCentral", "weight_tau1_MuonID_SF_RecoCentral", "weight_tau1_MuonID_SF_TightID_TrkCentral", "weight_tau1_MuonID_SF_TightRelIsoCentral","weight_tau2_TauID_SF_Medium_Central"],
         "muTau": [
-            "weight_tau1_HighPt_MuonID_SF_RecoCentral",
-            "weight_tau1_HighPt_MuonID_SF_TightIDCentral",
             "weight_tau1_MuonID_SF_TightID_TrkCentral",
+            "weight_tau1_MuonID_SF_TightPFIso_TightIDCentral",
             "weight_tau2_TauID_SF_Medium_Central",
             "weight_trgSF_muTau_Central",
         ],
@@ -246,25 +249,19 @@ def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base
             "weight_tau2_TauID_SF_Medium_Central",
             "weight_trgSF_tauTau_Central",
         ],
-        # 'muMu': ["weight_tau1_HighPt_MuonID_SF_RecoCentral", "weight_tau1_HighPt_MuonID_SF_TightIDCentral", "weight_tau1_MuonID_SF_RecoCentral", "weight_tau1_MuonID_SF_TightID_TrkCentral", "weight_tau1_MuonID_SF_TightRelIsoCentral", "weight_tau2_HighPt_MuonID_SF_RecoCentral", "weight_tau2_HighPt_MuonID_SF_TightIDCentral", "weight_tau2_MuonID_SF_RecoCentral", "weight_tau2_MuonID_SF_TightID_TrkCentral", "weight_tau2_MuonID_SF_TightRelIsoCentral"],
         "muMu": [
-            "weight_tau1_HighPt_MuonID_SF_RecoCentral",
-            "weight_tau1_HighPt_MuonID_SF_TightIDCentral",
             "weight_tau1_MuonID_SF_TightID_TrkCentral",
-            "weight_tau2_HighPt_MuonID_SF_RecoCentral",
-            "weight_tau2_HighPt_MuonID_SF_TightIDCentral",
+            "weight_tau1_MuonID_SF_TightPFIso_TightIDCentral",
             "weight_tau2_MuonID_SF_TightID_TrkCentral",
+            "weight_tau2_MuonID_SF_TightPFIso_TightIDCentral",
             "weight_trgSF_muMueMu_Central",
         ],
         "eMu": [
             "weight_tau1_EleSF_wp80iso_EleIDCentral",
-            "weight_tau2_HighPt_MuonID_SF_RecoCentral",
-            "weight_tau2_HighPt_MuonID_SF_TightIDCentral",
             "weight_tau2_MuonID_SF_TightID_TrkCentral",
+            "weight_tau2_MuonID_SF_TightPFIso_TightIDCentral",
             "weight_trgSF_muMueMu_Central",
         ],
-        #'eMu': ["weight_tau1_EleSF_wp80iso_EleIDCentral","weight_tau2_HighPt_MuonID_SF_RecoCentral", "weight_tau2_HighPt_MuonID_SF_TightIDCentral", "weight_tau2_MuonID_SF_RecoCentral", "weight_tau2_MuonID_SF_TightID_TrkCentral", "weight_tau2_MuonID_SF_TightRelIsoCentral"],
-        #'eMu': ["weight_tau1_MuonID_SF_RecoCentral","weight_tau1_HighPt_MuonID_SF_RecoCentral","weight_tau1_MuonID_SF_TightID_TrkCentral","weight_tau1_MuonID_SF_TightRelIsoCentral","weight_tau2_EleSF_wp80iso_EleIDCentral"]
         "eE": [
             "weight_tau1_EleSF_wp80iso_EleIDCentral",
             "weight_tau2_EleSF_wp80noiso_EleIDCentral",

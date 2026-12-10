@@ -77,6 +77,19 @@ ROOT.gInterpreter.Declare("""
         return weight;
     }
 
+    float orTrgEff (const bool pass_single, const bool pass_cross, float e_single, float e_cross_lep, float e_cross_tau) {
+        return pass_single * e_single
+               - pass_single * pass_cross * std::min(e_single, e_cross_lep) * e_cross_tau
+               + pass_cross * e_cross_lep * e_cross_tau;
+    }
+
+    float trgSFerrOR (float effData, float effMC, float effData_up, float effData_dn, float effMC_up, float effMC_dn) {
+        if (effData <= 0.f || effMC <= 0.f) return 0.f;
+        const float dD = std::max(std::abs(effData_up - effData), std::abs(effData_dn - effData));
+        const float dM = std::max(std::abs(effMC_up - effMC), std::abs(effMC_dn - effMC));
+        return (effData / effMC) * std::sqrt(std::pow(dD / effData, 2) + std::pow(dM / effMC, 2));
+    }
+
     float singleTrgSFerr (float sf_central, float eff_data, float eff_mc, float eff_data_err, float eff_mc_err) {
         float sferr = 0.f;
         float sferr_sq = 0.f;
@@ -301,6 +314,57 @@ def defineTriggerWeightsErrors(dfBuilder):
     #     dfBuilder.df = dfBuilder.df.Define(f"weight_trigSF_ele_Down", "if ((HLT_singleEle || HLT_etau) && Legacy_region && Eff_MC_etau!=0) {return weight_HLT_eTau - trigSF_ele_err;} return 1.f; ")
     #     dfBuilder.df = dfBuilder.df.Define(f"weight_trigSF_etau_tau_Up", "if ((HLT_singleEle || HLT_etau) && Legacy_region && Eff_MC_etau!=0) {return weight_HLT_eTau + trigSF_err_dm_etau;} return 1.f; ")
     #     dfBuilder.df = dfBuilder.df.Define(f"weight_trigSF_etau_tau_Down", "if ((HLT_singleEle || HLT_etau) && Legacy_region && Eff_MC_etau!=0) {return weight_HLT_eTau - trigSF_err_dm_etau;} return 1.f; ")
+
+
+_TAU_DMS = [0, 1, 10, 11]
+_JET_LEG_TT = (
+    "(b1_HasMatching_ditaujet ? eff_{k}_b1_ditaujet_triggerleg_jet_{s}"
+    " : (b2_HasMatching_ditaujet ? eff_{k}_b2_ditaujet_triggerleg_jet_{s} : 1.f))"
+)
+# Inputs of the "single OR cross" efficiency per channel (FLAF leg mapping: tau1 = e/mu).
+# inputs: per-leg efficiency templates ({k} = data/mc, {s} = Central/Up/Down);
+# combine: how the inputs form e_s (single path), e_l and e_t (the two parts of the cross path);
+# sources: nuisance name -> inputs it shifts; sources_dm: nuisances split by tau decay mode.
+_TRG_OR_CHANNELS = {
+    "eTau": dict(
+        flags=("pass_eTau_singleEle", "pass_eTau_etau"),
+        inputs=dict(
+            es="eff_{k}_tau1_singleEle_triggerleg_e_{s}",
+            el="eff_{k}_tau1_etau_triggerleg_e_{s}",
+            et="eff_{k}_tau2_etau_triggerleg_tau_{s}",
+        ),
+        combine=dict(s="{es}", l="{el}", t="{et}"),
+        sources=dict(eleg=("es", "el"), tauleg=("et",)),
+        sources_dm=dict(tauleg=_TAU_DMS),
+        dm_var=dict(tauleg="tau2_decayMode"),
+    ),
+    "muTau": dict(
+        flags=("pass_muTau_singleMu", "pass_muTau_mutau"),
+        inputs=dict(
+            es="eff_{k}_tau1_singleMu_triggerleg_mu_{s}",
+            el="eff_{k}_tau1_mutau_triggerleg_mu_{s}",
+            et="eff_{k}_tau2_mutau_triggerleg_tau_{s}",
+        ),
+        combine=dict(s="{es}", l="{el}", t="{et}"),
+        sources=dict(muleg=("es", "el"), tauleg=("et",)),
+        sources_dm=dict(tauleg=_TAU_DMS),
+        dm_var=dict(tauleg="tau2_decayMode"),
+    ),
+    "tauTau": dict(
+        flags=("pass_tauTau_ditau", "pass_tauTau_ditaujet"),
+        inputs=dict(
+            s1="eff_{k}_tau1_ditau_triggerleg_tau_{s}",
+            s2="eff_{k}_tau2_ditau_triggerleg_tau_{s}",
+            l1="eff_{k}_tau1_ditaujet_triggerleg_tau_{s}",
+            l2="eff_{k}_tau2_ditaujet_triggerleg_tau_{s}",
+            j=_JET_LEG_TT,
+        ),
+        combine=dict(s="{s1}*{s2}", l="{l1}*{l2}", t="{j}"),
+        sources=dict(tau1leg=("s1", "l1"), tau2leg=("s2", "l2"), jetleg=("j",)),
+        sources_dm=dict(tau1leg=_TAU_DMS, tau2leg=_TAU_DMS),
+        dm_var=dict(tau1leg="tau1_decayMode", tau2leg="tau2_decayMode"),
+    ),
+}
 
 
 def defineTriggersCentralWeights(dfBuilder):
@@ -565,326 +629,65 @@ def defineTriggersWeightsErrors(dfBuilder):
                 f"weight_trgSF_eE_{scale}/weight_trgSF_eE_Central",
             )
 
-    if "muTau" in dfBuilder.config["channels_to_consider"]:
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_singleMu_Up",
-            f"(tau1_HasMatching_singleMu && tau2_HasMatching_singleMu) ? "
-            f"(tau1_pt > tau2_pt ? eff_mc_tau1_singleMu_triggerleg_mu_Up : eff_mc_tau2_singleMu_triggerleg_mu_Up) : "
-            f"(tau1_HasMatching_singleMu ? eff_mc_tau1_singleMu_triggerleg_mu_Up : (tau2_HasMatching_singleMu ? eff_mc_tau2_singleMu_triggerleg_mu_Up : 1.f))",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_singleMu_Up",
-            f"(tau1_HasMatching_singleMu && tau2_HasMatching_singleMu) ? "
-            f"(tau1_pt > tau2_pt ? eff_data_tau1_singleMu_triggerleg_mu_Up : eff_data_tau2_singleMu_triggerleg_mu_Up) : "
-            f"(tau1_HasMatching_singleMu ? eff_data_tau1_singleMu_triggerleg_mu_Up : (tau2_HasMatching_singleMu ? eff_data_tau2_singleMu_triggerleg_mu_Up : 1.f))",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_mutau_muLeg_Up",
-            f"tau1_HasMatching_mutau ? (tau1_legType == Leg::mu ? eff_data_tau1_mutau_triggerleg_mu_Up : (tau2_HasMatching_mutau ? (tau2_legType == Leg::mu ? eff_data_tau2_mutau_triggerleg_mu_Up : 1.f) : 1.f)) : 1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_mutau_muLeg_Up",
-            f"tau1_HasMatching_mutau ? (tau1_legType == Leg::mu ? eff_mc_tau1_mutau_triggerleg_mu_Up : (tau2_HasMatching_mutau ? (tau2_legType == Leg::mu ? eff_mc_tau2_mutau_triggerleg_mu_Up : 1.f) : 1.f)) : 1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_mutau_tauLeg_Up",
-            f"tau1_HasMatching_mutau ? (tau1_legType == Leg::tau ? eff_data_tau1_mutau_triggerleg_tau_Up : (tau2_HasMatching_mutau ? (tau2_legType == Leg::tau ? eff_data_tau2_mutau_triggerleg_tau_Up : 1.f) : 1.f)) : 1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_mutau_tauLeg_Up",
-            f"tau1_HasMatching_mutau ? (tau1_legType == Leg::tau ? eff_mc_tau1_mutau_triggerleg_tau_Up : (tau2_HasMatching_mutau ? (tau2_legType == Leg::tau ? eff_mc_tau2_mutau_triggerleg_tau_Up : 1.f) : 1.f)) : 1.f",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_data_deffll_data_muTau",
-            "HLT_singleMu - HLT_mutau * HLT_singleMu * (eff_data_singleMu >= eff_data_mutau_muLeg) * eff_data_mutau_tauLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_data_deffl_data_muTau",
-            "-HLT_mutau * HLT_singleMu * (eff_data_mutau_muLeg >= eff_data_singleMu) * eff_data_mutau_tauLeg + HLT_mutau * eff_data_mutau_tauLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_mc_deffL_mc_muTau",
-            "HLT_singleMu - HLT_mutau * HLT_singleMu * (eff_mc_singleMu >= eff_mc_mutau_muLeg) * eff_mc_mutau_tauLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_mc_deffl_mc_muTau",
-            "-HLT_mutau * HLT_singleMu * (eff_mc_mutau_muLeg >= eff_mc_singleMu) * eff_mc_mutau_tauLeg + HLT_mutau * eff_mc_mutau_tauLeg",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"Eff_data_muTau_errUp",
-            f"pow(dEff_data_deffll_data_muTau,2) * pow(eff_data_singleMu - eff_data_singleMu_Up,2) + pow(dEff_data_deffl_data_muTau,2) * pow(eff_data_mutau_muLeg - eff_data_mutau_muLeg_Up,2)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"Eff_mc_muTau_errUp",
-            f"pow(dEff_mc_deffL_mc_muTau,2) * pow(eff_mc_singleMu - eff_mc_singleMu_Up,2) + pow(dEff_mc_deffl_mc_muTau,2) * pow(eff_mc_mutau_muLeg - eff_mc_mutau_muLeg_Up,2)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"SF_muTau_errUp",
-            f"weight_trgSF_muTau_Central * sqrt(pow(Eff_data_muTau_errUp/weight_trgSF_muTau_Central,2) + pow(Eff_mc_muTau_errUp/weight_trgSF_muTau_Central,2))",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"weight_trgSF_muTau_muleg_Up",
-            f"weight_trgSF_muTau_Central + SF_muTau_errUp",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"weight_trgSF_muTau_muleg_Down",
-            f"weight_trgSF_muTau_Central - SF_muTau_errUp",
-        )
-        for scale in ["Up", "Down"]:
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_muTau_muleg_{scale}_rel",
-                f"weight_trgSF_muTau_muleg_{scale}/weight_trgSF_muTau_Central",
-            )
-        # maybe we can implement the same approach used for singleTriggers
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"mutau_tau_decayMode",
-            f"tau1_isMatched_mutau_tauLeg ? tau1_decayMode : (tau2_isMatched_mutau_tauLeg ? tau2_decayMode: -1.f)",
-        )
-        for dm in [0, 1, 10, 11]:
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_muTau_tauleg_dm{dm}_Up",
-                f"(mutau_tau_decayMode == {dm} && tau1_HasMatching_mutau && tau2_HasMatching_mutau) ?"
-                "weight_trgSF_muTau_Central + singleTrgSFerr(weight_trgSF_muTau_Central, eff_data_mutau_tauLeg, eff_mc_mutau_tauLeg, eff_data_mutau_tauLeg_Up-eff_data_mutau_tauLeg, eff_mc_mutau_tauLeg_Up-eff_data_mutau_tauLeg)"
-                ": weight_trgSF_muTau_Central",
-            )
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_muTau_tauleg_dm{dm}_Down",
-                f"(mutau_tau_decayMode == {dm} && tau1_HasMatching_mutau && tau2_HasMatching_mutau) ? "
-                "weight_trgSF_muTau_Central - singleTrgSFerr(weight_trgSF_muTau_Central, eff_data_mutau_tauLeg, eff_mc_mutau_tauLeg, eff_data_mutau_tauLeg_Up-eff_data_mutau_tauLeg, eff_mc_mutau_tauLeg_Up-eff_data_mutau_tauLeg)"
-                ": weight_trgSF_muTau_Central",
-            )
-            for scale in ["Up", "Down"]:
+    # eTau / muTau / tauTau: SF = eff_data / eff_mc with the "single OR cross" efficiency
+    #   eff = S*e_s - S*X*min(e_s, e_l)*e_t + X*e_l*e_t   (S, X = pass_<ch>_<path> flags)
+    # built from the per-leg efficiencies eff_{data,mc}_<leg>_<path>_triggerleg_<type>_<scale>
+    # (each is 1 when the leg does not apply). Every nuisance shifts only its own legs, in data
+    # and MC separately; the SF error is SF * sqrt((dD/effD)^2 + (dM/effM)^2), with d the larger
+    # of the Up/Down efficiency shifts. Tau-leg nuisances are split by the decay mode of that tau.
+    for ch, cfg in _TRG_OR_CHANNELS.items():
+        if ch not in dfBuilder.config["channels_to_consider"]:
+            continue
+        S, X = cfg["flags"]
+        for name, shifted in cfg["sources"].items():
+            for dm in cfg["sources_dm"].get(name, [None]):
+                tag = name if dm is None else f"{name}_dm{dm}"
+                effs = {}
+                for kind in ("data", "mc"):
+                    for scale in ("Central", "Up", "Down"):
+                        legs = {}
+                        for slot, leg_expr in cfg["inputs"].items():
+                            use = (
+                                scale
+                                if (scale != "Central" and slot in shifted)
+                                else "Central"
+                            )
+                            if use != "Central" and dm is not None:
+                                dm_var = cfg["dm_var"][name]
+                                legs[slot] = (
+                                    f"({dm_var} == {dm} ? {leg_expr.format(k=kind, s=use)}"
+                                    f" : {leg_expr.format(k=kind, s='Central')})"
+                                )
+                            else:
+                                legs[slot] = leg_expr.format(k=kind, s=use)
+                        col = f"trgEffOR_{ch}_{tag}_{kind}_{scale}"
+                        dfBuilder.df = dfBuilder.df.Define(
+                            col,
+                            f"orTrgEff({S}, {X}, {cfg['combine']['s'].format(**legs)}, "
+                            f"{cfg['combine']['l'].format(**legs)}, {cfg['combine']['t'].format(**legs)})",
+                        )
+                        effs[(kind, scale)] = col
+                err = f"trgSFerr_{ch}_{tag}"
                 dfBuilder.df = dfBuilder.df.Define(
-                    f"weight_trgSF_muTau_tauleg_dm{dm}_{scale}_rel",
-                    f"weight_trgSF_muTau_tauleg_dm{dm}_{scale}/weight_trgSF_muTau_Central",
+                    err,
+                    "trgSFerrOR({}, {}, {}, {}, {}, {})".format(
+                        effs[("data", "Central")],
+                        effs[("mc", "Central")],
+                        effs[("data", "Up")],
+                        effs[("data", "Down")],
+                        effs[("mc", "Up")],
+                        effs[("mc", "Down")],
+                    ),
                 )
-
-    if "eTau" in dfBuilder.config["channels_to_consider"]:
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_singleEle_Up",
-            f"(tau1_HasMatching_singleEle && tau2_HasMatching_singleEle) ? "
-            f"(tau1_pt > tau2_pt ? eff_mc_tau1_singleEle_triggerleg_e_Up : eff_mc_tau2_singleEle_triggerleg_e_Up) : "
-            f"(tau1_HasMatching_singleEle ? eff_mc_tau1_singleEle_triggerleg_e_Up : (tau2_HasMatching_singleEle ? eff_mc_tau2_singleEle_triggerleg_e_Up : 1.f))",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_singleEle_Up",
-            f"(tau1_HasMatching_singleEle && tau2_HasMatching_singleEle) ? "
-            f"(tau1_pt > tau2_pt ? eff_data_tau1_singleEle_triggerleg_e_Up : eff_data_tau2_singleEle_triggerleg_e_Up) : "
-            f"(tau1_HasMatching_singleEle ? eff_data_tau1_singleEle_triggerleg_e_Up : (tau2_HasMatching_singleEle ? eff_data_tau2_singleEle_triggerleg_e_Up : 1.f))",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_etau_eleLeg_Up",
-            "tau1_legType == Leg::e ? eff_data_tau1_etau_triggerleg_e_Up : (tau2_legType == Leg::e ? eff_data_tau2_etau_triggerleg_e_Up : 1.f)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_etau_eleLeg_Up",
-            "tau1_legType == Leg::e ? eff_mc_tau1_etau_triggerleg_e_Up : (tau2_legType == Leg::e ? eff_mc_tau2_etau_triggerleg_e_Up : 1.f)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_etau_tauLeg_Up",
-            "tau1_HasMatching_etau ? (tau1_legType == Leg::tau ? eff_data_tau1_etau_triggerleg_tau_Up : (tau2_HasMatching_etau ? (tau2_legType == Leg::tau ? eff_data_tau2_etau_triggerleg_tau_Up : 1.f) : 1.f)) : 1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_etau_tauLeg_Up",
-            "tau1_HasMatching_etau ? (tau1_legType == Leg::tau ? eff_mc_tau1_etau_triggerleg_tau_Up : (tau2_HasMatching_etau ? (tau2_legType == Leg::tau ? eff_mc_tau2_etau_triggerleg_tau_Up : 1.f) : 1.f)) : 1.f",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_data_deffll_data_eTau",
-            "HLT_singleEle - HLT_etau * HLT_singleEle * (eff_data_singleEle >= eff_data_etau_eleLeg) * eff_data_etau_tauLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_data_deffl_data_eTau",
-            "-HLT_etau * HLT_singleEle * (eff_data_etau_eleLeg >= eff_data_singleEle) * eff_data_etau_tauLeg + HLT_etau * eff_data_etau_tauLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_mc_deffL_mc_eTau",
-            "HLT_singleEle - HLT_etau * HLT_singleEle * (eff_mc_singleEle >= eff_mc_etau_eleLeg) * eff_mc_etau_tauLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_mc_deffl_mc_eTau",
-            "-HLT_etau * HLT_singleEle * (eff_mc_etau_eleLeg >= eff_mc_singleEle) * eff_mc_etau_tauLeg + HLT_etau * eff_mc_etau_tauLeg",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"Eff_data_eTau_errUp",
-            f"pow(dEff_data_deffll_data_eTau,2) * pow(eff_data_singleEle - eff_data_singleEle_Up,2) + pow(dEff_data_deffl_data_eTau,2) * pow(eff_data_etau_eleLeg - eff_data_etau_eleLeg_Up,2)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"Eff_mc_eTau_errUp",
-            f"pow(dEff_mc_deffL_mc_eTau,2) * pow(eff_mc_singleEle - eff_mc_singleEle_Up,2) + pow(dEff_mc_deffl_mc_eTau,2) * pow(eff_mc_etau_eleLeg - eff_mc_etau_eleLeg_Up,2)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"SF_eTau_errUp",
-            f"weight_trgSF_eTau_Central * sqrt(pow(Eff_data_eTau_errUp/weight_trgSF_eTau_Central,2) + pow(Eff_mc_eTau_errUp/weight_trgSF_eTau_Central,2))",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"weight_trgSF_eTau_eleg_Up", f"weight_trgSF_eTau_Central + SF_eTau_errUp"
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"weight_trgSF_eTau_eleg_Down", f"weight_trgSF_eTau_Central - SF_eTau_errUp"
-        )
-        for scale in ["Up", "Down"]:
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_eTau_eleg_{scale}_rel",
-                f"weight_trgSF_eTau_eleg_{scale}/weight_trgSF_eTau_Central",
-            )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"etau_tau_decayMode",
-            f"tau1_HasMatching_etau && tau1_legType == Leg::tau ? tau1_decayMode : (tau2_HasMatching_etau && tau2_legType == Leg::tau ? tau2_decayMode: -1.f)",
-        )
-        for dm in [0, 1, 10, 11]:
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_eTau_tauleg_dm{dm}_Up",
-                f"(etau_tau_decayMode == {dm} && tau1_HasMatching_etau && tau2_HasMatching_etau) ?"
-                "weight_trgSF_eTau_Central + singleTrgSFerr(weight_trgSF_eTau_Central, eff_data_etau_tauLeg, eff_mc_etau_tauLeg, eff_data_etau_tauLeg_Up-eff_data_etau_tauLeg, eff_mc_etau_tauLeg_Up-eff_data_etau_tauLeg)"
-                ": weight_trgSF_eTau_Central",
-            )
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_eTau_tauleg_dm{dm}_Down",
-                f"(etau_tau_decayMode == {dm} && tau1_HasMatching_etau && tau2_HasMatching_etau) ? "
-                "weight_trgSF_eTau_Central - singleTrgSFerr(weight_trgSF_eTau_Central, eff_data_etau_tauLeg, eff_mc_etau_tauLeg, eff_data_etau_tauLeg_Up-eff_data_etau_tauLeg, eff_mc_etau_tauLeg_Up-eff_data_etau_tauLeg)"
-                ": weight_trgSF_eTau_Central",
-            )
-            for scale in ["Up", "Down"]:
-                dfBuilder.df = dfBuilder.df.Define(
-                    f"weight_trgSF_eTau_tauleg_dm{dm}_{scale}_rel",
-                    f"weight_trgSF_eTau_tauleg_dm{dm}_{scale}/weight_trgSF_eTau_Central",
-                )
-
-    if "tauTau" in dfBuilder.config["channels_to_consider"]:
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_ditau_Up",
-            f"(tau1_HasMatching_ditau && tau2_HasMatching_ditau) ? "
-            f"pow(pow(eff_mc_tau2_ditau_triggerleg_tau_Central * (eff_mc_tau1_ditau_triggerleg_tau_Up - eff_mc_tau1_ditau_triggerleg_tau_Central),2) + pow(eff_mc_tau2_ditau_triggerleg_tau_Central * (eff_mc_tau2_ditau_triggerleg_tau_Up - eff_mc_tau2_ditau_triggerleg_tau_Central),2),0.5) "
-            f" : 1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_ditau_Up",
-            f"(tau1_HasMatching_ditau && tau2_HasMatching_ditau) ? "
-            f"pow(pow(eff_data_tau2_ditau_triggerleg_tau_Central * (eff_data_tau1_ditau_triggerleg_tau_Up - eff_data_tau1_ditau_triggerleg_tau_Central),2) + pow(eff_data_tau1_ditau_triggerleg_tau_Central * (eff_data_tau2_ditau_triggerleg_tau_Up - eff_data_tau2_ditau_triggerleg_tau_Central),2),0.5) "
-            f" : 1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_ditaujet_ditauLeg_Up",
-            "(tau1_HasMatching_ditaujet && tau2_HasMatching_ditaujet) ?"
-            "pow(pow(eff_data_tau2_ditaujet_triggerleg_tau_Central * (eff_data_tau1_ditaujet_triggerleg_tau_Up - eff_data_tau1_ditaujet_triggerleg_tau_Central),2) + pow(eff_data_tau1_ditaujet_triggerleg_tau_Central * (eff_data_tau2_ditaujet_triggerleg_tau_Up - eff_data_tau2_ditaujet_triggerleg_tau_Central),2),0.5)"
-            ": 1.f",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_ditaujet_ditauLeg_Up",
-            "(tau1_HasMatching_ditaujet && tau2_HasMatching_ditaujet) ?"
-            "pow(pow(eff_mc_tau2_ditaujet_triggerleg_tau_Central * (eff_mc_tau1_ditaujet_triggerleg_tau_Up - eff_mc_tau1_ditaujet_triggerleg_tau_Central),2) + pow(eff_mc_tau1_ditaujet_triggerleg_tau_Central * (eff_mc_tau2_ditaujet_triggerleg_tau_Up - eff_mc_tau2_ditaujet_triggerleg_tau_Central),2),0.5)"
-            ": 1.f",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_data_ditaujet_jetLeg_Up",
-            "(b1_HasMatching_ditaujet && !b2_HasMatching_ditaujet) ? eff_data_b1_ditaujet_triggerleg_jet_Up : (b2_HasMatching_ditaujet && !b1_HasMatching_ditaujet) ? eff_data_b2_ditaujet_triggerleg_jet_Up : (b1_HasMatching_ditaujet && b2_HasMatching_ditaujet) ? eff_data_b1_ditaujet_triggerleg_jet_Up"
-            ": 1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"eff_mc_ditaujet_jetLeg_Up",
-            "(b1_HasMatching_ditaujet && !b2_HasMatching_ditaujet) ? eff_mc_b1_ditaujet_triggerleg_jet_Up : (b2_HasMatching_ditaujet && !b1_HasMatching_ditaujet) ? eff_mc_b2_ditaujet_triggerleg_jet_Up : (b1_HasMatching_ditaujet && b2_HasMatching_ditaujet) ? eff_mc_b1_ditaujet_triggerleg_jet_Up"
-            ": 1.f",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_data_deffll_data_tauTau",
-            "HLT_ditau - HLT_ditaujet * HLT_ditau * (eff_data_ditau >= eff_data_ditaujet_ditauLeg) * eff_data_ditaujet_jetLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_data_deffl_data_tauTau",
-            "-HLT_ditaujet * HLT_ditau * (eff_data_ditaujet_ditauLeg >= eff_data_ditau) * eff_data_ditaujet_jetLeg + HLT_ditaujet * eff_data_ditaujet_jetLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_mc_deffL_mc_tauTau",
-            "HLT_ditau - HLT_ditaujet * HLT_ditau * (eff_mc_ditau >= eff_mc_ditaujet_ditauLeg) * eff_mc_ditaujet_jetLeg",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"dEff_mc_deffl_mc_tauTau",
-            "-HLT_ditaujet * HLT_ditau * (eff_mc_ditaujet_ditauLeg >= eff_mc_ditau) * eff_mc_ditaujet_jetLeg + HLT_ditaujet * eff_mc_ditaujet_jetLeg",
-        )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"Eff_data_tauTau_errUp",
-            f"pow(dEff_data_deffll_data_tauTau,2) * pow(eff_data_ditau - eff_data_ditau_Up,2) + pow(dEff_data_deffl_data_tauTau,2) * pow(eff_data_ditaujet_ditauLeg - eff_data_ditaujet_ditauLeg_Up,2)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"Eff_mc_tauTau_errUp",
-            f"pow(dEff_mc_deffL_mc_tauTau,2) * pow(eff_mc_ditau - eff_mc_ditau_Up,2) + pow(dEff_mc_deffl_mc_tauTau,2) * pow(eff_mc_ditaujet_ditauLeg - eff_mc_ditaujet_ditauLeg_Up,2)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"SF_tauTau_errUp",
-            f"weight_trgSF_tauTau_Central * sqrt(pow(Eff_data_tauTau_errUp/weight_trgSF_tauTau_Central,2) + pow(Eff_mc_tauTau_errUp/weight_trgSF_tauTau_Central,2))",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"ditaujet_tau1_decayMode",
-            f"tau1_HasMatching_ditaujet && tau1_legType == Leg::tau ? tau1_decayMode : -1.f",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"ditaujet_tau2_decayMode",
-            f"tau2_HasMatching_ditaujet && tau2_legType == Leg::tau ? tau2_decayMode :  -1.f",
-        )
-
-        for dm1 in [0, 1, 10, 11]:
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_tauTau_tau1leg_dm{dm1}_Up",
-                f"(ditaujet_tau1_decayMode == {dm1}) ?"
-                "weight_trgSF_tauTau_Central + SF_tauTau_errUp"
-                ": weight_trgSF_tauTau_Central",
-            )
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_tauTau_tau1leg_dm{dm1}_Down",
-                f"(ditaujet_tau1_decayMode == {dm1}) ?"
-                "weight_trgSF_tauTau_Central - SF_tauTau_errUp"
-                ": weight_trgSF_tauTau_Central",
-            )
-            for scale in ["Up", "Down"]:
-                dfBuilder.df = dfBuilder.df.Define(
-                    f"weight_trgSF_tauTau_tau1leg_dm{dm1}_{scale}_rel",
-                    f"weight_trgSF_tauTau_tau1leg_dm{dm1}_{scale}/weight_trgSF_tauTau_Central",
-                )
-        for dm2 in [0, 1, 10, 11]:
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_tauTau_tau2leg_dm{dm2}_Up",
-                f"(ditaujet_tau2_decayMode == {dm2}) ?"
-                "weight_trgSF_tauTau_Central + SF_tauTau_errUp"
-                ": weight_trgSF_tauTau_Central",
-            )
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_tauTau_tau2leg_dm{dm2}_Down",
-                f"(ditaujet_tau2_decayMode == {dm2}) ?"
-                "weight_trgSF_tauTau_Central - SF_tauTau_errUp"
-                ": weight_trgSF_tauTau_Central",
-            )
-            for scale in ["Up", "Down"]:
-                dfBuilder.df = dfBuilder.df.Define(
-                    f"weight_trgSF_tauTau_tau2leg_dm{dm2}_{scale}_rel",
-                    f"weight_trgSF_tauTau_tau2leg_dm{dm2}_{scale}/weight_trgSF_tauTau_Central",
-                )
-
-        dfBuilder.df = dfBuilder.df.Define(
-            f"sfjeterr",
-            f"singleTrgSFerr(weight_trgSF_tauTau_Central, eff_data_ditaujet_jetLeg, eff_mc_ditaujet_jetLeg, eff_data_ditaujet_jetLeg_Up-eff_data_ditaujet_jetLeg, eff_mc_ditaujet_jetLeg_Up-eff_data_ditaujet_jetLeg)",
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"weight_trgSF_tauTau_jetleg_Up", f"weight_trgSF_tauTau_Central + sfjeterr"
-        )
-        dfBuilder.df = dfBuilder.df.Define(
-            f"weight_trgSF_tauTau_jetleg_Down",
-            f"weight_trgSF_tauTau_Central - sfjeterr",
-        )
-        for scale in ["Up", "Down"]:
-            dfBuilder.df = dfBuilder.df.Define(
-                f"weight_trgSF_tauTau_jetleg_{scale}_rel",
-                f"weight_trgSF_tauTau_jetleg_{scale}/weight_trgSF_tauTau_Central",
-            )
+                for scale, sign in (("Up", "+"), ("Down", "-")):
+                    dfBuilder.df = dfBuilder.df.Define(
+                        f"weight_trgSF_{ch}_{tag}_{scale}",
+                        f"weight_trgSF_{ch}_Central {sign} {err}",
+                    )
+                    dfBuilder.df = dfBuilder.df.Define(
+                        f"weight_trgSF_{ch}_{tag}_{scale}_rel",
+                        f"weight_trgSF_{ch}_Central != 0 ? weight_trgSF_{ch}_{tag}_{scale}/weight_trgSF_{ch}_Central : 1.f",
+                    )
 
 
 def defineTriggerWeights(dfBuilder):  # needs application region def

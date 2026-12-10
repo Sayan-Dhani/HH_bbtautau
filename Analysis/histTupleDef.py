@@ -1,4 +1,5 @@
 import importlib
+import numpy as np
 from FLAF.Common.Utilities import *
 from FLAF.Common.HistHelper import *
 from Corrections.CorrectionsCore import getSystName, central
@@ -58,6 +59,47 @@ def GetDfw(df, setup, dataset_name, *, corrections):
 
 
 central_df_weights_computed = False
+btag_shape_normalisers = {}
+
+
+def NormaliseBtagShapeSF(dfw, *, producer, corrections, uncName, uncScale, is_central):
+    """Rescale the stored b-tag shape SF so that it keeps the dataset's MC yield.
+
+    weight_bTagShape_Central becomes SF * norm_Central[bin] and each
+    weight_bTagShape_<syst>_rel becomes (SF_syst * norm_syst) / (SF * norm_Central), with
+    the factors of the dataset's aggregated cache (BtagShapeNormProducer below). The
+    renormalisation is Corrections' own btagShapeWeightCorrector, the one its
+    `shape_and_norm` mode uses.
+    """
+    from Corrections.btag import btagShapeWeightCorrector
+
+    norm_file = corrections.aggregated_caches.get(producer)
+    if norm_file is None:
+        raise RuntimeError(
+            f"The aggregated cache of {producer} was not provided, so the b-tag shape SF"
+            " cannot be normalised. HistTupleProducerTask passes it when"
+            " corrections.btag.normCacheProducer names the producer; a standalone"
+            " HistTupleProducer.py needs --aggregatedCacheFiles"
+            f" {producer}:<path to aggregatedCache.json>."
+        )
+    # Keyed by the file too: the factors are per dataset, and a process may handle several.
+    key = (producer, norm_file)
+    if key not in btag_shape_normalisers:
+        bins = corrections.global_params["payload_producers"][producer]["bins"]
+        btag_shape_normalisers[key] = btagShapeWeightCorrector(
+            norm_file_path=norm_file, bins=bins
+        )
+    # The SF variations are only used by the norm uncertainties of the nominal tree.
+    rel_branches = []
+    if is_central:
+        rel_branches = sorted(
+            str(c)
+            for c in dfw.df.GetColumnNames()
+            if str(c).startswith("weight_bTagShape_") and str(c).endswith("_rel")
+        )
+    dfw.df = btag_shape_normalisers[key].UpdateBtagWeight(
+        df=dfw.df, unc_src=uncName, unc_scale=uncScale, sf_branches=rel_branches
+    )
 
 
 def DefineWeightForHistograms(
@@ -75,6 +117,7 @@ def DefineWeightForHistograms(
 ):
     global central_df_weights_computed
     is_central = uncName == central
+    btag_norm_producer = analysis.GetBtagShapeNormProducer(global_params)
     if not isData and (not central_df_weights_computed or not df_is_central):
         lepton_legs = ["tau1", "tau2"]
         offline_legs = ["tau1", "tau2", "b1", "b2"]
@@ -102,6 +145,15 @@ def DefineWeightForHistograms(
         if "trigger" in global_params.get("corrections", {}):
             defineTriggersCentralWeights(dfw)
             defineTriggersWeightsErrors(dfw)
+        if btag_norm_producer is not None:
+            NormaliseBtagShapeSF(
+                dfw,
+                producer=btag_norm_producer,
+                corrections=corrections,
+                uncName=uncName,
+                uncScale=uncScale,
+                is_central=df_is_central,
+            )
         if df_is_central:
             central_df_weights_computed = True
 
@@ -118,6 +170,7 @@ def DefineWeightForHistograms(
             global_params["channels_to_consider"],
             weights_this_process=weights_this_process,
             weight_base_name=global_params.get("weight_base_branch", "weight_base"),
+            apply_btag_shape=btag_norm_producer is not None,
         )
         if process_group != "data"
         else "1"
@@ -134,3 +187,111 @@ def DefineWeightForHistograms(
         ):
             weight_name = unc_cfg_dict[uncName]["expression"].format(scale=uncScale)
     dfw.df = dfw.df.Define(final_weight_name, weight_name)
+
+
+SF_CENTRAL = "weight_bTagShape_Central"
+SF_PREFIX = "weight_bTagShape_"
+REL_SUFFIX = "_rel"
+
+
+class BtagShapeNormProducer:
+
+    def __init__(self, cfg, payload_name, *args):
+        self.cfg = cfg
+        self.payload_name = payload_name
+        self.bins = cfg["bins"]
+        self.weight_column = "weight_base"
+        self.is_central = True
+        self.systs = []
+
+    def create_dfw(
+        self,
+        *,
+        df,
+        setup,
+        histTupleDef,
+        df_is_central,
+        **kwargs,
+    ):
+        # Initialize declares the analysis headers, so the bin expressions may use their
+        # helpers. It is called on the `histTupleDef` argument, not on this file's globals:
+        # FLAF loads histTupleDef by path, while this class is imported as
+        # Analysis.histTupleDef, a second copy of the module with its own `initialized`.
+        # Nothing else of the histogram-stage setup (GetDfw, the weights) is needed: the
+        # bins and w0 read only anaTuple columns.
+        histTupleDef.Initialize()
+        self.weight_column = setup.global_params.get(
+            "weight_base_branch", "weight_base"
+        )
+        self.is_central = df_is_central
+        return DataFrameWrapper(df)
+
+    def prepare_dfw(self, dfw, dataset):
+        cols = {str(c) for c in dfw.df.GetColumnNames()}
+        # A shifted tree stores only what the shift changes (as <name>__delta, which
+        # CreateDataFrame turns back into <name>); weight_base, channelId and the like stay in
+        # the nominal tree, a friend named Central. GetColumnNames lists those only as
+        # Central.<name>, but expressions resolve the bare name through the friend.
+        for col in [SF_CENTRAL, self.weight_column, "channelId", "nBJets"]:
+            if col not in cols and f"{central}.{col}" not in cols:
+                raise RuntimeError(
+                    f"{col} is not in the anaTuple, so the b-tag shape normalisation cannot"
+                    " be derived. The `btag` correction must run in `shape` mode at the"
+                    " AnaTuple stage."
+                )
+
+        # The AnalysisCache stage reads the trees without dropping the events a shifted tree
+        # does not select (filter_valid=False), while HistTuple drops them. They get w0 = 0
+        # here instead of being filtered, so that a file never ends up with no rows.
+        valid = "valid" if "valid" in cols else "true"
+        dfw.df = dfw.df.Define(
+            "btagNorm_w0",
+            f"return {valid} ? static_cast<double>({self.weight_column}) : 0.;",
+        )
+        self.vars_to_save = ["btagNorm_w0"]
+
+        # The SF applied in this tree is always named weight_bTagShape_Central: in a JES tree
+        # it holds the JES-varied SF. The variations of the SF itself only enter the nominal
+        # tree, where HistTuple renormalises them too.
+        self.systs = ["Central"]
+        dfw.df = dfw.df.Define(
+            "btagNorm_w_Central", f"return btagNorm_w0 * {SF_CENTRAL};"
+        )
+        rel_cols = sorted(
+            c for c in cols if c.startswith(SF_PREFIX) and c.endswith(REL_SUFFIX)
+        )
+        if self.is_central:
+            for rel_col in rel_cols:
+                syst = rel_col[len(SF_PREFIX) : -len(REL_SUFFIX)]
+                # AnalysisCacheAggregator reads the syst name up to the first "_".
+                if "_" in syst:
+                    raise RuntimeError(f"Unexpected b-tag shape SF branch {rel_col}.")
+                self.systs.append(syst)
+                dfw.df = dfw.df.Define(
+                    f"btagNorm_w_{syst}",
+                    f"return btagNorm_w0 * {SF_CENTRAL} * {rel_col};",
+                )
+        self.vars_to_save.extend(f"btagNorm_w_{syst}" for syst in self.systs)
+
+        for bin_name, bin_def in self.bins.items():
+            dfw.df = dfw.df.Define(f"btagNorm_bin_{bin_name}", f"return {bin_def};")
+            self.vars_to_save.append(f"btagNorm_bin_{bin_name}")
+        return dfw
+
+    def run(self, array, keep_all_columns=False):
+        res = {}
+        w0 = np.asarray(array["btagNorm_w0"])
+        for bin_name in self.bins:
+            mask = np.asarray(array[f"btagNorm_bin_{bin_name}"], dtype=bool)
+            res[f"weight_noSF_{bin_name}"] = float(np.sum(w0[mask]))
+            for syst in self.systs:
+                w = np.asarray(array[f"btagNorm_w_{syst}"])
+                res[f"weight_withSF_{syst}_{bin_name}"] = float(np.sum(w[mask]))
+        return res
+
+    def combine(self, *, final_dict, new_dict):
+        if final_dict is None:
+            return dict(new_dict)
+        for key, value in new_dict.items():
+            final_dict[key] += value
+        return final_dict

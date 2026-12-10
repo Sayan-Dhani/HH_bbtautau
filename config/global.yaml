@@ -174,12 +174,18 @@ corrections: &corrections_default
   JER:
     stage: AnaTuple
     apply_jet_horns_fix: true
+  # The shape SF is computed at AnaTuple and stored as weight_bTagShape_Central. HistTuple
+  # renormalises it per dataset and (channel, nBJets) bin with the aggregated cache of
+  # normCacheProducer, then puts it into final_weight (Analysis/histTupleDef.py). Naming the
+  # producer here is also what makes FLAF schedule AnalysisCacheTask and
+  # AnalysisCacheAggregationTask for it.
   btag:
     stages: [ AnaTuple ]
     modes:
       AnaTuple: shape
     tagger: particleNet
     jetCollection: centralJet
+    normCacheProducer: BtagShapeNorm
   dy_hhbbtautau:
     stages: [ HistTuple ]
     processes: [ DY_M_10to50, DYto2E_M_50, DYto2Mu_M_50, DYto2Tau_M_50 ]
@@ -774,3 +780,56 @@ payload_producers:
     max_runtime: 8.0
     cmssw_env: False
     awkward_based: False
+
+  # Normalisation of the b-tag shape SF, named by corrections.btag.normCacheProducer: per
+  # dataset, sum(w0) / sum(w0 * SF) in each bin below (BtagShapeNormProducer in
+  # Analysis/histTupleDef.py).
+  # The bins must be disjoint and cover every anaTuple event; an event outside all of them
+  # would keep its SF unnormalised. Channels are channelDefinition's ids: Channel::eTau and
+  # the like cannot be used, because at HistTuple eTau, muTau, ... are also column names,
+  # which RDataFrame substitutes inside the expression.
+  BtagShapeNorm:
+    producers_module_name: Analysis.histTupleDef
+    producer_name: BtagShapeNormProducer
+    save_as: json
+    needs_aggregation: True
+    target_groups: [ signals, backgrounds ]
+    is_global: True
+    columns: [ ]
+    dependencies:
+    n_cpus: 1
+    max_runtime: 2.0
+    cmssw_env: False
+    awkward_based: True
+    uproot_stepsize: '50MB'
+    bins:
+      eTau_le1: "channelId == 13 && nBJets <= 1"
+      eTau_2: "channelId == 13 && nBJets == 2"
+      eTau_3: "channelId == 13 && nBJets == 3"
+      eTau_4: "channelId == 13 && nBJets == 4"
+      eTau_ge5: "channelId == 13 && nBJets >= 5"
+      muTau_le1: "channelId == 23 && nBJets <= 1"
+      muTau_2: "channelId == 23 && nBJets == 2"
+      muTau_3: "channelId == 23 && nBJets == 3"
+      muTau_4: "channelId == 23 && nBJets == 4"
+      muTau_ge5: "channelId == 23 && nBJets >= 5"
+      tauTau_le1: "channelId == 33 && nBJets <= 1"
+      tauTau_2: "channelId == 33 && nBJets == 2"
+      tauTau_3: "channelId == 33 && nBJets == 3"
+      tauTau_4: "channelId == 33 && nBJets == 4"
+      tauTau_ge5: "channelId == 33 && nBJets >= 5"
+      eE_le1: "channelId == 11 && nBJets <= 1"
+      eE_2: "channelId == 11 && nBJets == 2"
+      eE_3: "channelId == 11 && nBJets == 3"
+      eE_4: "channelId == 11 && nBJets == 4"
+      eE_ge5: "channelId == 11 && nBJets >= 5"
+      eMu_le1: "channelId == 12 && nBJets <= 1"
+      eMu_2: "channelId == 12 && nBJets == 2"
+      eMu_3: "channelId == 12 && nBJets == 3"
+      eMu_4: "channelId == 12 && nBJets == 4"
+      eMu_ge5: "channelId == 12 && nBJets >= 5"
+      muMu_le1: "channelId == 22 && nBJets <= 1"
+      muMu_2: "channelId == 22 && nBJets == 2"
+      muMu_3: "channelId == 22 && nBJets == 3"
+      muMu_4: "channelId == 22 && nBJets == 4"
+      muMu_ge5: "channelId == 22 && nBJets >= 5"

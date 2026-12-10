@@ -190,21 +190,36 @@ def createKeyFilterDict(global_params, era):
 #     return reg_dict
 
 
-def GetBTagWeight(global_cfg_dict, cat, applyBtag=False):
-    btag_weight = "1"
-    btagshape_weight = "1"
-    if applyBtag:
-        if global_cfg_dict["btag_wps"][cat] != "":
-            btag_weight = f"weight_bTagSF_{btag_wps[cat]}_Central"
-    else:
-        if cat not in global_cfg_dict["boosted_categories"] and not cat.startswith(
-            "baseline"
-        ):
-            btagshape_weight = "weight_bTagShape_Central"
-    return f"{btag_weight}*{btagshape_weight}"
+def GetBtagShapeNormProducer(global_params):
+    """The payload producer whose aggregated cache normalises the b-tag shape SF, or None.
+
+    None means the era stores no b-tag shape SF (`btag` is not run in `shape` mode at
+    AnaTuple, as in the Run3_2024+ overlays), so there is nothing to apply. When the SF is
+    stored, it must also be normalised, so a missing `normCacheProducer` is an error rather
+    than a silently unapplied SF.
+    """
+    btag_cfg = global_params.get("corrections", {}).get("btag")
+    if not btag_cfg:
+        return None
+    if btag_cfg.get("modes", {}).get("AnaTuple", "none") != "shape":
+        return None
+    producer = btag_cfg.get("normCacheProducer")
+    if not producer:
+        raise RuntimeError(
+            "corrections.btag stores the b-tag shape SF at AnaTuple but names no"
+            " normCacheProducer, so it cannot be normalised. Set"
+            " corrections.btag.normCacheProducer (see BtagShapeNorm in config/global.yaml)."
+        )
+    return producer
 
 
-def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base"):
+def GetWeight(
+    channels,
+    weights_this_process=None,
+    weight_base_name="weight_base",
+    apply_btag_shape=False,
+):
+    """The C++ expression of final_weight for MC, one product per channel."""
     weights_dict = {}
     weights_this_process = set(weights_this_process or [])
     apply_dy_hhbbtautau = False
@@ -278,6 +293,8 @@ def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base
         weights_list.extend(ID_weights_dict[channel])
         if apply_dy_hhbbtautau:  # isDY:
             weights_list.append("weight_dy_central")
+        if apply_btag_shape:
+            weights_list.append("weight_bTagShape_Central")
 
         # if categories dependent weights are present do a sub loop here extending the dict
         weights_full_string += (

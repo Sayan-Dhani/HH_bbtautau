@@ -339,7 +339,7 @@ def defineTriggersCentralWeights(dfBuilder):
         )
         dfBuilder.df = dfBuilder.df.Define(
             f"weight_trgSF_eTau_Central",
-            "crossTrig_trgSF(HLT_singleEle, HLT_etau, eff_mc_singleEle, eff_mc_etau_eleLeg, eff_mc_etau_tauLeg, eff_data_singleEle, eff_data_etau_eleLeg, eff_data_etau_tauLeg)",
+            "crossTrig_trgSF(pass_eTau_singleEle, pass_eTau_etau, eff_mc_singleEle, eff_mc_etau_eleLeg, eff_mc_etau_tauLeg, eff_data_singleEle, eff_data_etau_eleLeg, eff_data_etau_tauLeg)",
         )
 
     if "muTau" in dfBuilder.config["channels_to_consider"]:
@@ -391,8 +391,7 @@ def defineTriggersCentralWeights(dfBuilder):
         )
         dfBuilder.df = dfBuilder.df.Define(
             f"weight_trgSF_muTau_Central",
-            "(HLT_mutau && tau1_isMatched_mutau_muLeg &&  tau2_isMatched_mutau_tauLeg) || (HLT_mutau && tau2_isMatched_mutau_muLeg &&  tau1_isMatched_mutau_tauLeg) || (HLT_singleMu && (tau1_HasMatching_singleMu || tau2_HasMatching_singleMu))?"
-            "crossTrig_trgSF(HLT_singleMu, HLT_mutau, eff_mc_singleMu, eff_mc_mutau_muLeg, eff_mc_mutau_tauLeg, eff_data_singleMu, eff_data_mutau_muLeg, eff_data_mutau_tauLeg) : 1.f",
+            "crossTrig_trgSF(pass_muTau_singleMu, pass_muTau_mutau, eff_mc_singleMu, eff_mc_mutau_muLeg, eff_mc_mutau_tauLeg, eff_data_singleMu, eff_data_mutau_muLeg, eff_data_mutau_tauLeg)",
         )
 
     if "tauTau" in dfBuilder.config["channels_to_consider"]:
@@ -406,11 +405,11 @@ def defineTriggersCentralWeights(dfBuilder):
         )
         dfBuilder.df = dfBuilder.df.Define(
             f"eff_data_ditaujet_ditauLeg",
-            "(tau1_HasMatching_ditaujet && tau1_HasMatching_ditaujet) ? eff_data_tau1_ditaujet_triggerleg_tau_Central * eff_data_tau2_ditaujet_triggerleg_tau_Central : 1.f",
+            "(tau1_HasMatching_ditaujet && tau2_HasMatching_ditaujet) ? eff_data_tau1_ditaujet_triggerleg_tau_Central * eff_data_tau2_ditaujet_triggerleg_tau_Central : 1.f",
         )
         dfBuilder.df = dfBuilder.df.Define(
             f"eff_mc_ditaujet_ditauLeg",
-            "(tau1_HasMatching_ditaujet && tau1_HasMatching_ditaujet) ? eff_mc_tau1_ditaujet_triggerleg_tau_Central * eff_mc_tau2_ditaujet_triggerleg_tau_Central : 1.f",
+            "(tau1_HasMatching_ditaujet && tau2_HasMatching_ditaujet) ? eff_mc_tau1_ditaujet_triggerleg_tau_Central * eff_mc_tau2_ditaujet_triggerleg_tau_Central : 1.f",
         )
         dfBuilder.df = dfBuilder.df.Define(
             f"eff_data_ditaujet_jetLeg",
@@ -422,7 +421,7 @@ def defineTriggersCentralWeights(dfBuilder):
         )
         dfBuilder.df = dfBuilder.df.Define(
             f"weight_trgSF_tauTau_Central",
-            "crossTrig_trgSF(HLT_ditau, HLT_ditaujet, eff_mc_ditau, eff_mc_ditaujet_ditauLeg, eff_mc_ditaujet_jetLeg, eff_data_ditau, eff_data_ditaujet_ditauLeg, eff_data_ditaujet_jetLeg)",
+            "crossTrig_trgSF(pass_tauTau_ditau, pass_tauTau_ditaujet, eff_mc_ditau, eff_mc_ditaujet_ditauLeg, eff_mc_ditaujet_jetLeg, eff_data_ditau, eff_data_ditaujet_ditauLeg, eff_data_ditaujet_jetLeg)",
         )
 
     if "muMu" or "eMu" in dfBuilder.config["channels_to_consider"]:
@@ -642,7 +641,7 @@ def defineTriggersWeightsErrors(dfBuilder):
 
         dfBuilder.df = dfBuilder.df.Define(
             f"mutau_tau_decayMode",
-            f"tau1_isMatched_mutau_tauLeg ? tau1_decayMode : (tau1_isMatched_mutau_tauLeg ? tau2_decayMode: -1.f)",
+            f"tau1_isMatched_mutau_tauLeg ? tau1_decayMode : (tau2_isMatched_mutau_tauLeg ? tau2_decayMode: -1.f)",
         )
         for dm in [0, 1, 10, 11]:
             dfBuilder.df = dfBuilder.df.Define(

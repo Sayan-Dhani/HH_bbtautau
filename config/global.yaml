@@ -329,13 +329,15 @@ triggers:
   muMu: [ singleMu ]
 
 hist_triggers:
+  # Single OR cross trigger, each path counted only when it fired and every one of its
+  # legs is matched to a trigger object (pass_* flags in application_regions below).
+  # The trigger SF (Analysis/GetCrossWeights.py, crossTrig_trgSF) uses the same flags.
   eTau:
-    default: ( HLT_singleEle && Legacy_region )  # ( ( (HLT_singleEle || HLT_etau ) && Legacy_region ) || (HLT_singleTau && SingleTau_region && !Legacy_region) || (HLT_MET && (!(Legacy_region) && !(SingleTau_region)) ))
+    default: (pass_eTau_singleEle || pass_eTau_etau)
   muTau:
-    default: (HLT_singleMu && Legacy_region)  # (( (HLT_singleMu || HLT_mutau ) && Legacy_region ) || (HLT_singleTau && SingleTau_region && !Legacy_region) || (HLT_MET && (!(Legacy_region) && !(SingleTau_region)) ))
+    default: (pass_muTau_singleMu || pass_muTau_mutau)
   tauTau:
-    # default: ( ( (HLT_ditau || HLT_ditaujet) && Legacy_Region ) ) # || (HLT_MET && !(Legacy_Region) ) )
-    default: (HLT_ditau && Legacy_region)  # ((HLT_ditau && Legacy_region) || (HLT_singleTau && SingleTau_region && !Legacy_region) || (HLT_MET && (!(Legacy_region) && !(SingleTau_region)) ) )
+    default: (pass_tauTau_ditau || pass_tauTau_ditaujet)
   eE:
     default: (HLT_singleEle && SingleEle_region)
   eMu:
@@ -356,6 +358,16 @@ application_regions:
   diTauJet_region: (tau1_pt > 35 && abs(tau1_eta) < 2.1 && tau2_pt > 35 && abs(tau2_eta) < 2.1 )  # && Jet_pt>60)
   SingleTau_region: (((tau1_pt > {tau_th} && abs(tau1_eta) < 2.1) || (tau2_pt > {tau_th} && abs(tau2_eta) < 2.1)) )
   # MET_region: (!(Legacy_region) && !(SingleTau_region))
+  # Trigger path fired AND all of its legs matched. FLAF's {leg}_HasMatching_{path}
+  # already requires the leg type and the offline pT/eta cut of that leg (config/<era>/triggers.yaml),
+  # so no extra kinematic region is needed. Leg mapping: tau1 = e/mu in eTau/muTau.
+  # ditaujet: the jet leg is matched against the two H->bb candidates (b1, b2) only.
+  pass_eTau_singleEle: (HLT_singleEle && tau1_HasMatching_singleEle)
+  pass_eTau_etau: (HLT_etau && tau1_HasMatching_etau && tau2_HasMatching_etau)
+  pass_muTau_singleMu: (HLT_singleMu && tau1_HasMatching_singleMu)
+  pass_muTau_mutau: (HLT_mutau && tau1_HasMatching_mutau && tau2_HasMatching_mutau)
+  pass_tauTau_ditau: (HLT_ditau && tau1_HasMatching_ditau && tau2_HasMatching_ditau)
+  pass_tauTau_ditaujet: (HLT_ditaujet && tau1_HasMatching_ditaujet && tau2_HasMatching_ditaujet && (b1_HasMatching_ditaujet || b2_HasMatching_ditaujet))
 
 category_definition:
 

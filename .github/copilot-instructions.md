@@ -51,6 +51,9 @@ production that took days of grid time. Prioritise anything that (a) changes the
   into full copies: a correction added at top level then silently disappears from those eras. The
   merge is one level deep, so an overridden entry must be complete.
 - A new shape weight's per-member columns go into `anaTupleMerge_drop_columns`.
+- The cells of `payload_producers.BtagShapeNorm.bins` must be disjoint and cover every event of
+  the selected channels with `nBJets >= 1` (`nBJets == 0` stays outside: its SF is exactly 1). A
+  new channel needs its own cells; `BtagShapeNormProducer.run` raises otherwise.
 
 ### Corrections reach the hooks as an argument
 

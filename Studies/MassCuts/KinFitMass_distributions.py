@@ -175,6 +175,8 @@ def PlotMass(
     total_weight_expression = GetWeight(
         channel, cat, global_cfg_dict["boosted_categories"]
     )  # if sample_type!='data' else "1"
+    # Needs porting: GetBTagWeight was removed in #123. The b-tag shape SF is now part of
+    # final_weight (GetWeight(..., apply_btag_shape=True)), normalised at HistTuple.
     btag_weight = GetBTagWeight(global_cfg_dict, cat, applyBtag=False)
     total_weight_expression = "*".join([total_weight_expression, btag_weight])
     hist_kinFit_m = (

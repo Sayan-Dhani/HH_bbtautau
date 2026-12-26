@@ -47,6 +47,53 @@ variable, LAW pulls in the cache task automatically — see
 [FLAF → Task reference](https://cms-flaf.github.io/FLAF/reference/tasks/#analysiscachetask). Listing
 a short `variables:` set is the easiest way to keep test runs fast.
 
+## b-tag shape scale factor
+
+In Run3_2022, 2022EE, 2023 and 2023BPix, MC `final_weight` includes the PNet b-tag shape SF
+(`weight_bTagShape_Central`), which the AnaTuple stage computes from the b-candidate jets
+(`Jet_bCand`, the jets counted by `nBJets`). Run3_2024 and later store no shape SF (UParTAK4 has
+no shape calibration yet), and data is never reweighted.
+
+On its own the SF changes the MC yield, which a shape calibration must not do. The SF is
+therefore renormalised per dataset and per cell of (channel, `nBJets`):
+
+```text
+f = sum(weight_base) / sum(weight_base * SF)     # over every valid anaTuple event of the cell
+weight_bTagShape_Central -> SF * f
+```
+
+The cells are listed under `payload_producers.BtagShapeNorm.bins` in `config/global.yaml`, named
+`<channel>_<n>` for `nBJets` = 1 … 4, with `_5` meaning `nBJets >= 5`. Events with `nBJets == 0`
+are in no cell: their SF is exactly 1 and they keep the factor 1. The sums carry no region,
+preselection or trigger cut, so `f` preserves `sum(weight_base)` per cell, not the yield of a
+particular analysis region.
+
+In sparse cells of NLO samples the weights can nearly cancel, and `f` then flips sign or explodes.
+`dynamic_cap` in the producer config makes FLAF merge the top `nBJets` cells of a channel until
+every factor lies in [1/3, 3] and keeps enough statistical precision, in every tree and b-tag
+variation (see FLAF `Analysis/BtagShapeNorm.py`). It needs FLAF with cms-flaf/FLAF#408; with an
+older FLAF the histTuple jobs stop with an error instead of using uncapped factors.
+
+What this means for running:
+
+- **Extra jobs.** `corrections.btag.normCacheProducer: BtagShapeNorm` makes every MC
+  `HistTupleProducerTask` branch of these eras require `AnalysisCacheAggregationTask` for
+  `BtagShapeNorm`, which runs `AnalysisCacheTask` on every anaTuple file of the dataset (about one
+  minute and 1.2 GB per 0.7 GB file). This happens whatever `variables:` you request, so a short
+  variables list no longer avoids these cache jobs.
+- **Standalone runs.** `HistTupleProducer.py` on MC needs
+  `--aggregatedCacheFiles BtagShapeNorm:<path to aggregatedCache.json>`; it stops with an error
+  naming the flag otherwise.
+- **New HistTuple version.** Existing histTuples are not invalidated: a reused `--version` keeps
+  histTuples without the SF, and a partly produced one would mix the two. Produce the histTuples
+  under a new version.
+- **Uncertainties.** The eight BTV sources (`bTagShape_lf`, `hf`, `lfstats1/2`, `hfstats1/2`,
+  `cferr1/2`) are declared in the Run3 `weights.yaml` files. Their `_rel` weights are renormalised
+  with factors of their own.
+- **Adding a channel.** The cells must be disjoint and must cover every event of the selected
+  channels with `nBJets >= 1`. `BtagShapeNormProducer.run` raises if they don't, so a new channel
+  needs its own cells.
+
 ## Stitched backgrounds: DY
 
 DY is stitched from several samples, so each event is normalised with the

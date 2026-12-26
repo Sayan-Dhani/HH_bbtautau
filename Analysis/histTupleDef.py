@@ -1,4 +1,5 @@
 import importlib
+import json
 import numpy as np
 from FLAF.Common.Utilities import *
 from FLAF.Common.HistHelper import *
@@ -59,7 +60,32 @@ def GetDfw(df, setup, dataset_name, *, corrections):
 
 
 central_df_weights_computed = False
+# One btagShapeWeightCorrector per (producer, aggregated cache file). It is kept at module level
+# on purpose: the corrector owns the ROOT appliers its Redefines call, so it must outlive the
+# event loop of every tree that uses it. Corrections.btag_norm cannot be used instead: btag
+# runs only at AnaTuple, so it is not in corrections.to_apply at HistTuple.
 btag_shape_normalisers = {}
+
+
+def CheckDynamicCapApplied(producer, producer_cfg, norm_file):
+    """Raise if `dynamic_cap` is configured but the aggregated cache was made without it.
+
+    FLAF's aggregator records the caps it chose under the top-level key `_dynamic_cap`. An
+    aggregator that predates the cap (cms-flaf/FLAF#408) ignores the setting and writes plain
+    per-cell factors, which in sparse cells flip sign or explode, so such a cache is refused
+    rather than silently used.
+    """
+    if not producer_cfg.get("dynamic_cap"):
+        return
+    with open(norm_file) as f:
+        factors = json.load(f)
+    if "_dynamic_cap" not in factors:
+        raise RuntimeError(
+            f"payload_producers.{producer}.dynamic_cap is set, but {norm_file} was"
+            " aggregated without it (no `_dynamic_cap` record). It needs a FLAF with"
+            " Analysis/BtagShapeNorm.py (cms-flaf/FLAF#408); produce the aggregated cache"
+            " again with it."
+        )
 
 
 def NormaliseBtagShapeSF(dfw, *, producer, corrections, uncName, uncScale, is_central):
@@ -85,7 +111,9 @@ def NormaliseBtagShapeSF(dfw, *, producer, corrections, uncName, uncScale, is_ce
     # Keyed by the file too: the factors are per dataset, and a process may handle several.
     key = (producer, norm_file)
     if key not in btag_shape_normalisers:
-        bins = corrections.global_params["payload_producers"][producer]["bins"]
+        producer_cfg = corrections.global_params["payload_producers"][producer]
+        CheckDynamicCapApplied(producer, producer_cfg, norm_file)
+        bins = producer_cfg["bins"]
         btag_shape_normalisers[key] = btagShapeWeightCorrector(
             norm_file_path=norm_file, bins=bins
         )
@@ -195,6 +223,21 @@ REL_SUFFIX = "_rel"
 
 
 class BtagShapeNormProducer:
+    """AnalysisCache producer: per-dataset normalisation of the stored b-tag shape SF.
+
+    The AnaTuple stage stores the per-event b-tag shape SF as weight_bTagShape_Central (plus
+    weight_bTagShape_<syst>_rel). On its own the SF changes the MC yield, which BTV's shape
+    calibration must not do, so the yield is restored per dataset and per cell of
+    `payload_producers.<name>.bins` with f = sum(w0) / sum(w0 * SF), w0 = weight_base.
+
+    FLAF's BtagShapeProducer derives the same factor from the centralJet_* vectors, which
+    anaTuples up to v2608 do not store; this producer reads the stored SF instead. Its per-file
+    sums use the keys of FLAF's BtagShapeProducer (weight_noSF[2]_<bin>,
+    weight_withSF[2]_<syst>_<bin>), so FLAF's AnalysisCacheAggregator turns them into
+    norm_<syst>_<bin>, and NormaliseBtagShapeSF applies them with Corrections'
+    btagShapeWeightCorrector. The squared sums are what FLAF's `dynamic_cap` needs for its
+    N_eff check; the aggregator of the current FLAF pin ignores them.
+    """
 
     def __init__(self, cfg, payload_name, *args):
         self.cfg = cfg
@@ -203,6 +246,7 @@ class BtagShapeNormProducer:
         self.weight_column = "weight_base"
         self.is_central = True
         self.systs = []
+        self.channel_ids = []
 
     def create_dfw(
         self,
@@ -213,16 +257,18 @@ class BtagShapeNormProducer:
         df_is_central,
         **kwargs,
     ):
-        # Initialize declares the analysis headers, so the bin expressions may use their
-        # helpers. It is called on the `histTupleDef` argument, not on this file's globals:
-        # FLAF loads histTupleDef by path, while this class is imported as
-        # Analysis.histTupleDef, a second copy of the module with its own `initialized`.
-        # Nothing else of the histogram-stage setup (GetDfw, the weights) is needed: the
-        # bins and w0 read only anaTuple columns.
+        # AnalysisCacheProducer has already called Initialize; calling it on the
+        # `histTupleDef` argument (FLAF's copy of the module, loaded by path) is a no-op kept
+        # so that the producer also works when driven on its own.
         histTupleDef.Initialize()
-        self.weight_column = setup.global_params.get(
-            "weight_base_branch", "weight_base"
+        global_params = setup.global_params
+        self.weight_column = global_params.get("weight_base_branch", "weight_base")
+        # The channels whose events must all be normalised (see run).
+        channel_def = global_params["channelDefinition"]
+        channels = global_params.get(
+            "channels_to_consider", global_params["channelSelection"]
         )
+        self.channel_ids = [int(channel_def[ch]) for ch in channels]
         self.is_central = df_is_central
         return DataFrameWrapper(df)
 
@@ -242,17 +288,21 @@ class BtagShapeNormProducer:
 
         # The AnalysisCache stage reads the trees without dropping the events a shifted tree
         # does not select (filter_valid=False), while HistTuple drops them. They get w0 = 0
-        # here instead of being filtered, so that a file never ends up with no rows.
+        # here instead of being filtered, so that a file never ends up with fewer rows than
+        # its input.
         valid = "valid" if "valid" in cols else "true"
         dfw.df = dfw.df.Define(
             "btagNorm_w0",
             f"return {valid} ? static_cast<double>({self.weight_column}) : 0.;",
         )
-        self.vars_to_save = ["btagNorm_w0"]
+        ids = " || ".join(f"channelId == {i}" for i in self.channel_ids) or "false"
+        dfw.df = dfw.df.Define("btagNorm_selected", f"return {ids};")
+        self.vars_to_save = ["btagNorm_w0", "btagNorm_selected"]
 
-        # The SF applied in this tree is always named weight_bTagShape_Central: in a JES tree
-        # it holds the JES-varied SF. The variations of the SF itself only enter the nominal
-        # tree, where HistTuple renormalises them too.
+        # The SF applied in this tree is always named weight_bTagShape_Central. In a JES or
+        # JER tree it is the nominal BTV SF evaluated on the shifted jets (not BTV's
+        # up_jes/down_jes SF). The variations of the SF itself only enter the nominal tree,
+        # where HistTuple renormalises them too.
         self.systs = ["Central"]
         dfw.df = dfw.df.Define(
             "btagNorm_w_Central", f"return btagNorm_w0 * {SF_CENTRAL};"
@@ -280,14 +330,56 @@ class BtagShapeNormProducer:
 
     def run(self, array, keep_all_columns=False):
         res = {}
-        w0 = np.asarray(array["btagNorm_w0"])
+        w0 = np.asarray(array["btagNorm_w0"], dtype=float)
+        weights = {
+            syst: np.asarray(array[f"btagNorm_w_{syst}"], dtype=float)
+            for syst in self.systs
+        }
+        n_bins = np.zeros(len(w0), dtype=int)
         for bin_name in self.bins:
             mask = np.asarray(array[f"btagNorm_bin_{bin_name}"], dtype=bool)
+            n_bins += mask
             res[f"weight_noSF_{bin_name}"] = float(np.sum(w0[mask]))
-            for syst in self.systs:
-                w = np.asarray(array[f"btagNorm_w_{syst}"])
+            res[f"weight_noSF2_{bin_name}"] = float(np.sum(w0[mask] ** 2))
+            for syst, w in weights.items():
                 res[f"weight_withSF_{syst}_{bin_name}"] = float(np.sum(w[mask]))
+                res[f"weight_withSF2_{syst}_{bin_name}"] = float(np.sum(w[mask] ** 2))
+        self.check_bins(w0, weights, n_bins, np.asarray(array["btagNorm_selected"]))
         return res
+
+    def check_bins(self, w0, weights, n_bins, selected):
+        """The cells must not overlap, and must cover every event whose SF is not 1.
+
+        btagShapeWeightCorrector takes the first cell an event matches, and gives the
+        factor 1 to an event in no cell, so an overlap would count an event in two sums,
+        and an event of a selected channel left out of every cell would keep its SF
+        unnormalised. Events of other channels (e.g. channelId 0) never reach a histogram.
+
+        The coverage is checked in the nominal tree only. A JES/JER tree stores the SF as a
+        delta to the nominal one with an 8-bit mantissa (FLAF DeltaImpl<float>), so an event
+        that loses its last b-candidate jet under the shift has an SF of 1 only to about 1e-3
+        there, though it is exactly 1. The cells are the same in every tree.
+        """
+        counted = w0 != 0
+        overlap = counted & (n_bins > 1)
+        if np.any(overlap):
+            raise RuntimeError(
+                f"{self.payload_name}: {int(np.sum(overlap))} events fall into more than"
+                f" one cell of payload_producers.{self.payload_name}.bins; the cells must"
+                " be disjoint."
+            )
+        if not self.is_central:
+            return
+        outside = counted & (n_bins == 0) & selected.astype(bool)
+        for syst, w in weights.items():
+            not_one = outside & ~np.isclose(w, w0, rtol=1e-6, atol=0.0)
+            if np.any(not_one):
+                raise RuntimeError(
+                    f"{self.payload_name}: {int(np.sum(not_one))} events of the selected"
+                    f" channels have a b-tag shape SF ({syst}) different from 1 but fall"
+                    f" into no cell of payload_producers.{self.payload_name}.bins, so their"
+                    " SF would stay unnormalised. Extend the cells to cover them."
+                )
 
     def combine(self, *, final_dict, new_dict):
         if final_dict is None:

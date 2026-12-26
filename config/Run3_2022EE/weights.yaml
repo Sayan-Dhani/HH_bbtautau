@@ -2,6 +2,33 @@ norm:
   PileUp_Lumi_MC:
     expression: weight_base_pu{scale}_rel  * final_weight
     name: CMS_pileup_{}
+  # b-tag shape SF (PNet), renormalised per dataset at HistTuple (BtagShapeNorm). Names as in
+  # FLAF renameHists.uncReNames: lf, hf and cferr are correlated across eras, the stats sources
+  # carry the year ({}) and are not.
+  bTagShape_lf:
+    expression: weight_bTagShape_lf{scale}_rel * final_weight
+    name: CMS_btag_LF
+  bTagShape_hf:
+    expression: weight_bTagShape_hf{scale}_rel * final_weight
+    name: CMS_btag_HF
+  bTagShape_lfstats1:
+    expression: weight_bTagShape_lfstats1{scale}_rel * final_weight
+    name: CMS_btag_lfstats1_{}
+  bTagShape_lfstats2:
+    expression: weight_bTagShape_lfstats2{scale}_rel * final_weight
+    name: CMS_btag_lfstats2_{}
+  bTagShape_hfstats1:
+    expression: weight_bTagShape_hfstats1{scale}_rel * final_weight
+    name: CMS_btag_hfstats1_{}
+  bTagShape_hfstats2:
+    expression: weight_bTagShape_hfstats2{scale}_rel * final_weight
+    name: CMS_btag_hfstats2_{}
+  bTagShape_cferr1:
+    expression: weight_bTagShape_cferr1{scale}_rel * final_weight
+    name: CMS_btag_cferr1
+  bTagShape_cferr2:
+    expression: weight_bTagShape_cferr2{scale}_rel * final_weight
+    name: CMS_btag_cferr2
   MuonID_SF_Iso_ID:
     expression: weight_tau1_MuonID_SF_{muIso_WP_for_SF}PFIso_{muID_WP_for_SF}ID{scale}_rel * weight_tau2_MuonID_SF_{muIso_WP_for_SF}PFIso_{muID_WP_for_SF}ID{scale}_rel * final_weight
     name: CMS_eff_m_id_iso_{}

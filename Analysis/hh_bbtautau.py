@@ -217,11 +217,6 @@ def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base
         "eTau": [
             "weight_HLT_singleEle"
         ],  # ["weight_HLT_eTau", "weight_HLT_singleTau", "weight_HLT_MET"],
-        # Muon legs: muon_Z (Z->mumu) tight-ID x tight-PF-iso SFs, matching the
-        # Tight/Tight WPs in config/global.yaml (muIDWP, muIsoWP) and the
-        # CMS_eff_m_id / CMS_eff_m_id_iso uncertainties in weights.yaml.
-        # HighPt SFs dropped (Reco = 1 below 200 GeV; TightID double-counted).
-        # Run3 only: Run2 stores the iso SF under a different key.
         "muTau": [
             "weight_HLT_singleMu"
         ],  # ["weight_HLT_muTau", "weight_HLT_singleTau", "weight_HLT_MET"],
@@ -238,6 +233,15 @@ def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base
             "weight_tau2_TauID_SF_Medium_Central",
             "weight_trgSF_eTau_Central",
         ],  # theorically
+        # Muon legs: muon_Z tight ID x tight PF iso SFs (NUM_TightID_DEN_TrackerMuons,
+        # NUM_TightPFIso_DEN_TightID). The WPs are hard-coded to match the selection
+        # (tau1 at lepton_preselection, tau2 in the Iso region); muIDWP/muIsoWP in
+        # config/global.yaml are not read. The HighPt reco/tight-ID SFs are no longer
+        # applied (the reco SF differs from 1 only above 200 GeV).
+        # The eMu/muMu tau2 muon is preselected up to iso < 0.3, and the AntiIso QCD
+        # sideband is [0.15, 0.3): the pass-tight-iso SF does not describe that
+        # window, so it is applied only when the muon passes iso < 0.15.
+        # Run3 only: Run2 stores the iso SF under a different key.
         "muTau": [
             "weight_tau1_MuonID_SF_TightID_TrkCentral",
             "weight_tau1_MuonID_SF_TightPFIso_TightIDCentral",
@@ -253,13 +257,13 @@ def GetWeight(channels, weights_this_process=None, weight_base_name="weight_base
             "weight_tau1_MuonID_SF_TightID_TrkCentral",
             "weight_tau1_MuonID_SF_TightPFIso_TightIDCentral",
             "weight_tau2_MuonID_SF_TightID_TrkCentral",
-            "weight_tau2_MuonID_SF_TightPFIso_TightIDCentral",
+            "(tau2_Muon_pfRelIso04_all < 0.15 ? weight_tau2_MuonID_SF_TightPFIso_TightIDCentral : 1.f)",
             "weight_trgSF_muMueMu_Central",
         ],
         "eMu": [
             "weight_tau1_EleSF_wp80iso_EleIDCentral",
             "weight_tau2_MuonID_SF_TightID_TrkCentral",
-            "weight_tau2_MuonID_SF_TightPFIso_TightIDCentral",
+            "(tau2_Muon_pfRelIso04_all < 0.15 ? weight_tau2_MuonID_SF_TightPFIso_TightIDCentral : 1.f)",
             "weight_trgSF_muMueMu_Central",
         ],
         "eE": [

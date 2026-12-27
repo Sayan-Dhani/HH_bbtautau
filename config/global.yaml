@@ -336,8 +336,12 @@ hist_triggers:
     default: (pass_eTau_singleEle || pass_eTau_etau)
   muTau:
     default: (pass_muTau_singleMu || pass_muTau_mutau)
+  # tauTau: ditau only. pass_tauTau_ditaujet is not used until the ditaujet tau-leg cut in
+  # config/Run3_*/triggers.yaml is fixed (it requires filter bit 11, set by the DoubleTau35
+  # filter, not by the ditaujet path) and the anaTuples are reproduced. See
+  # _TAUTAU_CROSS_FLAG in Analysis/GetCrossWeights.py, which must change together with this.
   tauTau:
-    default: (pass_tauTau_ditau || pass_tauTau_ditaujet)
+    default: (pass_tauTau_ditau)
   eE:
     default: (HLT_singleEle && SingleEle_region)
   eMu:

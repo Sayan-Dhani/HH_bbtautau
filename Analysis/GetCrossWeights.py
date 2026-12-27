@@ -5,7 +5,8 @@ if __name__ == "__main__":
     sys.path.append(os.environ["ANALYSIS_PATH"])
 # ROOT.gROOT.ProcessLine('#include "include/AnalysisTools.h"')
 
-ROOT.gInterpreter.Declare("""
+ROOT.gInterpreter.Declare(
+    """
     #include <cmath>
     
     float get_scale_factor_error(const float& effData, const float& effMC, const float& errData, const float& errMC, std::string err_name) {
@@ -103,7 +104,8 @@ ROOT.gInterpreter.Declare("""
         }
         return sferr;
     }
-    """)
+    """
+)
 
 
 def get_scale_factor_error(eff_data, eff_mc, err_data, err_mc):
@@ -317,6 +319,15 @@ def defineTriggerWeightsErrors(dfBuilder):
 
 
 _TAU_DMS = [0, 1, 10, 11]
+# tauTau uses the ditau path only (selection: hist_triggers in config/global.yaml).
+# The ditaujet tau-leg online cut (config/Run3_*/triggers.yaml) requires TrigObj filter
+# bit 11 ("di-tau"), which the ditaujet path's own tau filter never sets: the bit comes
+# from the DoubleTau35 filter. pass_tauTau_ditaujet therefore selects HLT_ditau events on
+# the DoubleTau35 turn-on (a tau at 35-40 GeV) rather than ditaujet events, and no SF
+# describes them. With the cross flag false, the OR SF reduces to the ditau-only ratio.
+# Set this back to "pass_tauTau_ditaujet" once the leg cut is fixed and the anaTuples are
+# reproduced (the matching is done at AnaTuple).
+_TAUTAU_CROSS_FLAG = "false"
 _JET_LEG_TT = (
     "(b1_HasMatching_ditaujet ? eff_{k}_b1_ditaujet_triggerleg_jet_{s}"
     " : (b2_HasMatching_ditaujet ? eff_{k}_b2_ditaujet_triggerleg_jet_{s} : 1.f))"
@@ -351,7 +362,7 @@ _TRG_OR_CHANNELS = {
         dm_var=dict(tauleg="tau2_decayMode"),
     ),
     "tauTau": dict(
-        flags=("pass_tauTau_ditau", "pass_tauTau_ditaujet"),
+        flags=("pass_tauTau_ditau", _TAUTAU_CROSS_FLAG),
         inputs=dict(
             s1="eff_{k}_tau1_ditau_triggerleg_tau_{s}",
             s2="eff_{k}_tau2_ditau_triggerleg_tau_{s}",
@@ -485,7 +496,7 @@ def defineTriggersCentralWeights(dfBuilder):
         )
         dfBuilder.df = dfBuilder.df.Define(
             f"weight_trgSF_tauTau_Central",
-            "crossTrig_trgSF(pass_tauTau_ditau, pass_tauTau_ditaujet, eff_mc_ditau, eff_mc_ditaujet_ditauLeg, eff_mc_ditaujet_jetLeg, eff_data_ditau, eff_data_ditaujet_ditauLeg, eff_data_ditaujet_jetLeg)",
+            f"crossTrig_trgSF(pass_tauTau_ditau, {_TAUTAU_CROSS_FLAG}, eff_mc_ditau, eff_mc_ditaujet_ditauLeg, eff_mc_ditaujet_jetLeg, eff_data_ditau, eff_data_ditaujet_ditauLeg, eff_data_ditaujet_jetLeg)",
         )
 
     if "muMu" or "eMu" in dfBuilder.config["channels_to_consider"]:

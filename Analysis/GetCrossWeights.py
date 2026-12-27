@@ -5,8 +5,7 @@ if __name__ == "__main__":
     sys.path.append(os.environ["ANALYSIS_PATH"])
 # ROOT.gROOT.ProcessLine('#include "include/AnalysisTools.h"')
 
-ROOT.gInterpreter.Declare(
-    """
+ROOT.gInterpreter.Declare("""
     #include <cmath>
     
     float get_scale_factor_error(const float& effData, const float& effMC, const float& errData, const float& errMC, std::string err_name) {
@@ -104,8 +103,7 @@ ROOT.gInterpreter.Declare(
         }
         return sferr;
     }
-    """
-)
+    """)
 
 
 def get_scale_factor_error(eff_data, eff_mc, err_data, err_mc):
